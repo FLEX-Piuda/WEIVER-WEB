@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mockInterviewSocket } from './mocks/interview-socket';
 
 test.use({
   launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
@@ -17,6 +18,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function mockMember(page: Page) {
+  const socket = await mockInterviewSocket(page);
   await page.addInitScript(() => {
     sessionStorage.setItem('weiver.auth.role', 'APPLICANT');
     sessionStorage.setItem(
@@ -57,6 +59,7 @@ async function mockMember(page: Page) {
   await page.route('**/api/applicants', (route) =>
     route.fulfill({ json: { data: { ApplicantDTO: { name: '김위버' } } } }),
   );
+  return socket;
 }
 
 async function next(page: Page) {
@@ -92,7 +95,7 @@ for (const viewport of [
     page,
   }) => {
     await page.setViewportSize(viewport);
-    await mockMember(page);
+    const socket = await mockMember(page);
     const interviewRequests: string[] = [];
     page.on('request', (request) => {
       if (/\/api\/interviews/.test(request.url())) interviewRequests.push(request.url());
@@ -140,33 +143,37 @@ for (const viewport of [
     await measure('AI 면접 시작');
     await page.getByRole('checkbox').check();
     await measure('AI 면접 시작');
-    await expect(page.getByRole('button', { name: 'AI 면접 시작' })).toBeDisabled();
-    await expect(page.getByText('실제 면접 연결 기능은 준비 중이에요.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'AI 면접 시작' })).toBeEnabled();
     expect(new Set(heights).size).toBe(1);
     expect(heights[0]).toBe(viewport.height);
     expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(1);
     expect(interviewRequests).toEqual([]);
 
-    await page.getByRole('button', { name: '가이드 닫기' }).click();
+    await page.getByRole('button', { name: 'AI 면접 시작' }).click();
+    await expect(page.getByRole('heading', { name: /1차 면접 - 기술 면접/ })).toBeVisible();
+    expect(socket.state.starts).toBe(1);
+    expect(await page.evaluate(() => window.guideMedia.requests.length)).toBe(2);
+    await page.getByRole('button', { name: '내 화면 보기' }).click();
+    await expect(page.getByLabel('내 카메라 화면')).toBeVisible();
+    await page.getByRole('button', { name: '내 화면 숨기기' }).click();
+    expect(
+      await page.evaluate(() =>
+        window.guideMedia.streams.every((stream) =>
+          stream.getTracks().every((track) => track.readyState === 'live'),
+        ),
+      ),
+    ).toBe(true);
+    await page.goBack();
     await expect(page).toHaveURL('/preparation/guide-posting');
-    // URL 갱신은 React의 unmount effect 정리보다 먼저 관찰될 수 있다.
     await expect
-      .poll(
-        () =>
-          page.evaluate(() =>
-            window.guideMedia.streams.flatMap((stream) =>
-              stream.getTracks().map((track) => ({
-                kind: track.kind,
-                readyState: track.readyState,
-              })),
-            ),
+      .poll(() =>
+        page.evaluate(() =>
+          window.guideMedia.streams.every((stream) =>
+            stream.getTracks().every((track) => track.readyState === 'ended'),
           ),
-        { message: '가이드 종료 후 카메라와 마이크 트랙이 모두 해제되어야 한다' },
+        ),
       )
-      .toEqual([
-        { kind: 'video', readyState: 'ended' },
-        { kind: 'audio', readyState: 'ended' },
-      ]);
+      .toBe(true);
   });
 }
 
@@ -193,6 +200,112 @@ test('작은 모바일에서 다음·이전 단계로 이동할 때 본문 스�
   await page.getByRole('button', { name: '이전', exact: true }).click();
   await expect(page.getByRole('heading', { name: /카메라 사용을/ })).toBeFocused();
   expect(await viewport.evaluate((element) => element.scrollTop)).toBe(0);
+});
+
+test('두 차수 답변, 종료 시 장비 해제, 작성 중 신고 유지와 완료 접수 복구를 검증한다', async ({
+  page,
+}) => {
+  const socket = await mockMember(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: {
+        cancel() {},
+        speak(utterance: SpeechSynthesisUtterance) {
+          queueMicrotask(() => utterance.dispatchEvent(new Event('end')));
+        },
+      },
+    });
+  });
+  let releaseLastAnswer: (() => void) | undefined;
+  let uploads = 0;
+  await page.route('**/api/interviews/session-e2e/answers/audio?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const sequence = Number(query.get('sequence'));
+    expect(route.request().headers()['content-type']).toContain('multipart/form-data');
+    uploads += 1;
+    if (sequence === 2)
+      await new Promise<void>((resolve) => {
+        releaseLastAnswer = resolve;
+      });
+    await route.fulfill({
+      json: {
+        status: 'OK',
+        code: 200,
+        data: {
+          interview_session_id: 'session-e2e',
+          question_code: query.get('question_code'),
+          sequence,
+          status: 'WAITING_FOR_QUESTION',
+        },
+      },
+    });
+    if (sequence === 1) socket.question(2);
+    else socket.send({ type: 'INTERVIEW_FINISHED', interview_session_id: 'session-e2e' });
+  });
+  let analysisCalls = 0;
+  await page.route('**/api/interviews/session-e2e/analysis', async (route) => {
+    expect(route.request().postData()).toBeNull();
+    analysisCalls += 1;
+    if (analysisCalls === 1) await route.abort('failed');
+    else
+      await route.fulfill({
+        status: 409,
+        json: { errorCode: 'INTERVIEW_ANALYSIS_ALREADY_REQUESTED', message: 'already requested' },
+      });
+  });
+  await page.route('**/api/interviews/remaining', (route) =>
+    route.fulfill({
+      json: {
+        status: 'OK',
+        code: 200,
+        data: {
+          totalCount: 1,
+          remainingCount: 0,
+          reapplyDDay: 31,
+          reapplyAvailableDate: '2027-01-01',
+          pendingSubmissionSessionId: null,
+        },
+      },
+    }),
+  );
+  await page.goto('/preparation/guide-posting/interview/prepare');
+  await checkDevices(page);
+  await next(page);
+  await next(page);
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'AI 면접 시작' }).click();
+  for (const round of ['기술', '인적성']) {
+    await expect(
+      page.getByRole('heading', { name: new RegExp(`면접 - ${round} 면접`) }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: '답변하기' })).toBeEnabled();
+    await page.getByRole('button', { name: '답변하기' }).click();
+    await expect(page.getByLabel(/답변 시간/)).toHaveText('00:01');
+    await page.getByRole('button', { name: '답변 완료' }).click();
+  }
+  await expect.poll(() => Boolean(releaseLastAnswer)).toBe(true);
+  await page.getByRole('button', { name: '오류가 있어요' }).click();
+  await page.getByLabel('오류 내용').fill('마지막 질문에서 화면이 멈췄어요.');
+  releaseLastAnswer?.();
+  await expect(page.locator('header h1')).toHaveText('면접이 완료되었어요.');
+  await expect(page.getByLabel('오류 내용')).toHaveValue('마지막 질문에서 화면이 멈췄어요.');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.guideMedia.streams.every((stream) =>
+          stream.getTracks().every((track) => track.readyState === 'ended'),
+        ),
+      ),
+    )
+    .toBe(true);
+  await page.getByRole('button', { name: '취소' }).click();
+  await page.getByRole('button', { name: '면접 완료' }).click();
+  await expect(page.getByRole('alert')).toContainText('면접 완료 요청에 실패했어요.');
+  await page.getByRole('button', { name: '면접 완료' }).click();
+  await expect(page).toHaveURL('/preparation/guide-posting');
+  expect(uploads).toBe(2);
+  expect(analysisCalls).toBe(2);
 });
 
 test('장비 연결이 끊기면 최종 시작을 막고 해당 확인 단계로 돌아간다', async ({ page }) => {

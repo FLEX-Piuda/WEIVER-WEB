@@ -124,6 +124,61 @@ function closeSocket(client: FakeClient) {
   });
 }
 
+describe('면접 시작 전 재연결', () => {
+  it('시작 타임아웃 뒤 예약된 재연결이 오류 상태를 덮어쓰지 않는다', async () => {
+    vi.useFakeTimers();
+    const { client } = renderAndConnect();
+    act(() => {
+      client.connect();
+      client.fireReceipt();
+    });
+    await advance(14_500);
+    closeSocket(client);
+    await advance(1000);
+    expect(status()).toBe('ERROR');
+    expect(client.activate).toHaveBeenCalledTimes(1);
+    send(client, { type: 'SESSION_STARTED', interview_session_id: 'late-session' });
+    send(client, QUESTION_1);
+    expect(useInterviewStore.getState().interviewSessionId).toBeNull();
+    act(() => client.connect());
+    await advance(90_000);
+    expect(status()).toBe('ERROR');
+  });
+  it('구독 확인 전에 끊기면 닫힌 연결에 시작을 보내지 않고 재구독 후 한 번 시작한다', async () => {
+    vi.useFakeTimers();
+    const { client } = renderAndConnect();
+    act(() => client.connect());
+    closeSocket(client);
+    await advance(1000);
+    expect(client.publish).not.toHaveBeenCalled();
+    act(() => {
+      client.connect();
+      client.fireReceipt();
+    });
+    expect(client.publish).toHaveBeenCalledTimes(1);
+    await advance(15_000);
+    expect(status()).toBe('ERROR');
+  });
+
+  it('시작 요청을 이미 보낸 경우 재연결이 중복 시작을 보내지 않는다', async () => {
+    vi.useFakeTimers();
+    const { client } = renderAndConnect();
+    act(() => {
+      client.connect();
+      client.fireReceipt();
+    });
+    closeSocket(client);
+    await advance(1000);
+    act(() => {
+      client.connect();
+      client.fireReceipt();
+    });
+    expect(client.publish).toHaveBeenCalledTimes(1);
+    await advance(15_000);
+    expect(status()).toBe('ERROR');
+  });
+});
+
 /** reactivateClient의 deactivate().then(activate) 마이크로태스크까지 진행 */
 async function advance(ms: number) {
   await act(async () => {
@@ -596,14 +651,14 @@ describe('useInterviewWebSocket — close 재연결', () => {
     expect(client.activate).toHaveBeenCalledTimes(4);
   });
 
-  it('활성 상태가 아니면(CONNECTING) close에 재연결하지 않는다', async () => {
+  it('첫 연결 확인 전에 닫히면 재연결 없이 오류를 표시한다', async () => {
     vi.useFakeTimers();
     const { client } = renderAndConnect();
 
     closeSocket(client);
     await advance(10_000);
 
-    expect(status()).toBe('CONNECTING');
+    expect(status()).toBe('ERROR');
     expect(client.activate).toHaveBeenCalledTimes(1);
   });
 

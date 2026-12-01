@@ -22,6 +22,8 @@ const initialDevice: InterviewDeviceState = {
 function deviceError(error: unknown, kind: InterviewDeviceKind) {
   const name = kind === 'camera' ? '카메라' : '마이크';
   if (error instanceof DOMException) {
+    if (error.name === 'TimeoutError')
+      return `${name} 연결 응답이 없어요. 브라우저의 권한 요청을 확인한 뒤 다시 시도해주세요.`;
     if (error.name === 'NotAllowedError' || error.name === 'SecurityError')
       return `브라우저의 사이트 설정에서 ${name} 접근을 허용한 뒤 다시 확인해주세요.`;
     if (error.name === 'NotFoundError' || error.name === 'OverconstrainedError')
@@ -32,8 +34,34 @@ function deviceError(error: unknown, kind: InterviewDeviceKind) {
   return `${name}를 확인하지 못했어요. 장비와 브라우저 설정을 확인한 뒤 다시 시도해주세요.`;
 }
 
+/** 권한 팝업에 응답이 없어도 재연결 중 안내를 무한히 유지하지 않는다. */
+function requestMedia(
+  constraints: MediaStreamConstraints,
+  timeoutMs?: number,
+): Promise<MediaStream> {
+  if (timeoutMs === undefined) return navigator.mediaDevices.getUserMedia(constraints);
+  return new Promise((resolve, reject) => {
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      reject(new DOMException('Device request timed out', 'TimeoutError'));
+    }, timeoutMs);
+    navigator.mediaDevices.getUserMedia(constraints).then(
+      (stream) => {
+        clearTimeout(timer);
+        if (timedOut) stream.getTracks().forEach((track) => track.stop());
+        else resolve(stream);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** 준비 중에는 로컬 영상과 음량만 확인한다. 녹화·저장·서버 전송은 하지 않는다. */
-export function useInterviewDeviceChecks() {
+export function useInterviewDeviceChecks({ requestTimeoutMs }: { requestTimeoutMs?: number } = {}) {
   const [camera, setCamera] = useState<InterviewDeviceState>(initialDevice);
   const [microphone, setMicrophone] = useState<InterviewDeviceState>(initialDevice);
   const [hasSound, setHasSound] = useState(false);
@@ -114,17 +142,20 @@ export function useInterviewDeviceChecks() {
           if (context.state === 'suspended') void context.resume().catch(() => {});
         }
         const constraint = selectedId === 'default' ? true : { deviceId: { exact: selectedId } };
-        stream = await navigator.mediaDevices.getUserMedia(
+        stream = await requestMedia(
           kind === 'camera'
             ? { video: constraint, audio: false }
             : { video: false, audio: constraint },
+          requestTimeoutMs,
         );
         if (!current()) {
           dispose();
           return;
         }
         const tracks = kind === 'camera' ? stream.getVideoTracks() : stream.getAudioTracks();
-        const track = tracks.find((item) => item.readyState === 'live' && item.enabled);
+        const track = tracks.find(
+          (item) => item.readyState === 'live' && item.enabled && !item.muted,
+        );
         if (!track) throw new DOMException('No live input track', 'NotReadableError');
         ended = () => {
           if (!current()) return;
@@ -139,14 +170,7 @@ export function useInterviewDeviceChecks() {
         };
         muted = () => {
           if (!current()) return;
-          if (kind === 'camera') {
-            ended?.();
-            return;
-          }
-          detected = false;
-          consecutiveSamples = 0;
-          level.current = 0;
-          setHasSound(false);
+          ended?.();
         };
         tracks.forEach((item) => {
           item.addEventListener('ended', ended!, { once: true });
@@ -164,7 +188,7 @@ export function useInterviewDeviceChecks() {
           return;
         }
 
-        if (track.readyState !== 'live' || !track.enabled) {
+        if (track.readyState !== 'live' || !track.enabled || track.muted) {
           ended();
           return;
         }
@@ -220,7 +244,7 @@ export function useInterviewDeviceChecks() {
         if (current()) pending.current[kind] = false;
       }
     },
-    [release],
+    [release, requestTimeoutMs],
   );
 
   useEffect(() => {
@@ -264,11 +288,20 @@ export function useInterviewDeviceChecks() {
     };
   }, [release]);
 
+  const releaseDevices = useCallback(() => {
+    release('camera');
+    release('microphone');
+    setCamera(initialDevice);
+    setMicrophone(initialDevice);
+    setHasSound(false);
+  }, [release]);
+
   return {
     camera,
     microphone,
     hasSound,
     level,
+    releaseDevices,
     requestCamera: useCallback((deviceId?: string) => request('camera', deviceId), [request]),
     requestMicrophone: useCallback(
       (deviceId?: string) => request('microphone', deviceId),

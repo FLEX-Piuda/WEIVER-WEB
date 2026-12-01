@@ -15,6 +15,7 @@ import { MAX_ANSWER_RECORDING_MS, useAudioRecorder } from '../use-audio-recorder
 // ──────────────────────────────────────────────
 
 class FakeTrack extends EventTarget {
+  muted = false;
   readyState: 'live' | 'ended' = 'live';
   stop = vi.fn(() => {
     // 실제 브라우저처럼 stop()은 'ended' 이벤트를 보내지 않는다
@@ -178,6 +179,43 @@ describe('createAnswerAudioFile (AC2)', () => {
 // ──────────────────────────────────────────────
 
 describe('useAudioRecorder', () => {
+  it('처음부터 음소거된 입력으로 녹음을 시작하지 않는다', async () => {
+    const stream = new FakeStream();
+    stream.tracks[0].muted = true;
+    getUserMedia.mockResolvedValueOnce(stream);
+    const { result, unmount } = renderHook(() => useAudioRecorder());
+    let started: string | undefined;
+    await act(async () => {
+      started = await result.current.start();
+    });
+    expect(started).toBe('failed');
+    expect(result.current.isRecording).toBe(false);
+    expect(stream.tracks[0].stop).toHaveBeenCalled();
+    unmount();
+  });
+  it('마이크 시작 요청이 멈추면 실패로 끝내고 늦게 도착한 스트림을 해제한다', async () => {
+    vi.useFakeTimers();
+    let resolve!: (stream: FakeStream) => void;
+    getUserMedia.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    const { result, unmount } = renderHook(() => useAudioRecorder());
+    let pending!: ReturnType<typeof result.current.start>;
+    act(() => {
+      pending = result.current.start();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(await pending).toBe('failed');
+    expect(result.current.status).toBe('idle');
+    const late = new FakeStream();
+    await act(async () => resolve(late));
+    expect(late.tracks[0].stop).toHaveBeenCalled();
+    await act(() => result.current.start());
+    expect(result.current.isRecording).toBe(true);
+    unmount();
+  });
   it('start 시 audio 스트림을 얻고 우선순위 MIME으로 녹음을 시작한다', async () => {
     const { result } = renderHook(() => useAudioRecorder());
 

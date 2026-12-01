@@ -37,27 +37,33 @@ export interface SubmitInterviewAnswerAudioParams {
   signal?: AbortSignal;
 }
 
-export function getInterviewRemaining() {
-  return apiRequest<ApiResponse<InterviewRemainingData>>('/api/interviews/remaining');
+export function getInterviewRemaining(signal?: AbortSignal) {
+  return apiRequest<ApiResponse<InterviewRemainingData>>('/api/interviews/remaining', { signal });
 }
 
-export function requestInterviewAnalysis(interviewSessionId: string) {
+export function requestInterviewAnalysis(interviewSessionId: string, signal?: AbortSignal) {
   return apiRequest<ApiResponse<InterviewAnalysisData>>(
     `/api/interviews/${encodeURIComponent(interviewSessionId)}/analysis`,
     {
       method: 'POST',
       // 자동 토큰 갱신 뒤 POST가 재전송되는 것을 막는다. 재시도는 사용자가 명시적으로 수행한다.
       skipAuthRetry: true,
+      signal,
     },
   );
 }
 
-export function reportInterviewError(interviewSessionId: string, content: string) {
+export function reportInterviewError(
+  interviewSessionId: string,
+  content: string,
+  signal?: AbortSignal,
+) {
   return apiRequest<ApiResponse<string>>(
     `/api/interviews/${encodeURIComponent(interviewSessionId)}/error-report`,
     {
       method: 'POST',
       body: { content },
+      signal,
     },
   );
 }
