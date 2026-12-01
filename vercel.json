@@ -41,6 +41,10 @@
       "destination": "/app.html"
     },
     {
+      "source": "/reports",
+      "destination": "/app.html"
+    },
+    {
       "source": "/resume/master",
       "destination": "/app.html"
     },
