@@ -5,6 +5,7 @@ export type UserRole = 'APPLICANT' | 'COMPANY';
 const AUTH_ROLE_STORAGE_KEY = 'weiver.auth.role';
 
 let accessToken: string | null = null;
+const roleListeners = new Set<() => void>();
 
 function getSessionStorage() {
   if (typeof window === 'undefined') return null;
@@ -17,16 +18,22 @@ function normalizeRole(role: unknown): UserRole | null {
   return null;
 }
 
-function setStoredAuthRole(role: UserRole) {
-  getSessionStorage()?.setItem(AUTH_ROLE_STORAGE_KEY, role);
+function setStoredAuthRole(role: UserRole | null) {
+  const storage = getSessionStorage();
+  if (role) storage?.setItem(AUTH_ROLE_STORAGE_KEY, role);
+  else storage?.removeItem(AUTH_ROLE_STORAGE_KEY);
+  for (const listener of roleListeners) listener();
 }
 
 function getStoredAuthRole() {
   return normalizeRole(getSessionStorage()?.getItem(AUTH_ROLE_STORAGE_KEY));
 }
 
-function clearStoredAuthRole() {
-  getSessionStorage()?.removeItem(AUTH_ROLE_STORAGE_KEY);
+export function subscribeAuthRole(listener: () => void) {
+  roleListeners.add(listener);
+  return () => {
+    roleListeners.delete(listener);
+  };
 }
 
 export function getAccessToken() {
@@ -53,7 +60,7 @@ export function setAuthSession(token: string, role: UserRole) {
 
 export function clearAccessToken() {
   accessToken = null;
-  clearStoredAuthRole();
+  setStoredAuthRole(null);
   clearPreparationSession();
 }
 
