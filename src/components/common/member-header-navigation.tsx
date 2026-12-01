@@ -1,33 +1,33 @@
-import { Link, useLocation } from 'react-router';
+import { Link, matchPath, useLocation } from 'react-router';
 
 import { MASTER_RESUME_PATH, PREPARATION_PATH } from '@/lib/preparation-paths';
+import { REPORTS_PATH } from '@/lib/report-paths';
 
 import { HeaderNavItem } from './global-header';
 
 export function MemberHeaderNavigation() {
   const { pathname, search } = useLocation();
+  const isMasterResume = Boolean(matchPath(MASTER_RESUME_PATH, pathname));
   const isPreparation =
-    pathname === PREPARATION_PATH ||
-    pathname.startsWith(`${PREPARATION_PATH}/`) ||
-    (pathname === MASTER_RESUME_PATH && Boolean(new URLSearchParams(search).get('postingId')));
+    Boolean(matchPath({ path: PREPARATION_PATH, end: false }, pathname)) ||
+    (isMasterResume && Boolean(new URLSearchParams(search).get('postingId')));
   return (
     <>
       <HeaderNavItem
         asChild
-        active={pathname === '/home' || (pathname === MASTER_RESUME_PATH && !isPreparation)}
+        active={Boolean(matchPath('/home', pathname)) || (isMasterResume && !isPreparation)}
       >
         <Link to="/home">홈</Link>
       </HeaderNavItem>
       <HeaderNavItem asChild active={isPreparation}>
-        <Link to={PREPARATION_PATH}>지원 준비</Link>
+        <Link to={PREPARATION_PATH}>지원준비</Link>
       </HeaderNavItem>
-      {['AI 면접', '역량 리포트'].map((label) => (
-        <HeaderNavItem key={label} asChild className="hover:text-text-tertiary cursor-not-allowed">
-          <button type="button" disabled title="준비 중">
-            {label}
-          </button>
-        </HeaderNavItem>
-      ))}
+      <HeaderNavItem
+        asChild
+        active={Boolean(matchPath({ path: REPORTS_PATH, end: false }, pathname))}
+      >
+        <Link to={REPORTS_PATH}>역량 리포트</Link>
+      </HeaderNavItem>
     </>
   );
 }

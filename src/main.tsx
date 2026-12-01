@@ -2,7 +2,9 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router';
 import 'pretendard/dist/web/variable/pretendardvariable.css';
 
+import { MemberLayout } from '@/components/common/member-layout';
 import { ToastContainer } from '@/components/common/toast-container';
+import { REPORTS_PATH } from '@/lib/report-paths';
 import {
   KAKAO_RETURN_PATH,
   KAKAO_SIGNUP_PATH,
@@ -15,7 +17,7 @@ import InterviewPreparationPage from '@/pages/interview/preparation/page';
 import LoginPage from '@/pages/login/page';
 import PasswordResetPage from '@/pages/login/password-reset/page';
 import NotFound from '@/pages/not-found';
-import PreparationLayout from '@/pages/preparation/layout';
+import ReportsRoute, { ReportHeaderPoints } from '@/pages/reports/route';
 import {
   MasterResumeRoute,
   PreparationDetailRoute,
@@ -55,7 +57,10 @@ async function bootstrap() {
           path="/preparation/:postingId/interview/prepare"
           element={<InterviewPreparationPage />}
         />
-        <Route element={<PreparationLayout />}>
+        <Route element={<MemberLayout headerPoints={<ReportHeaderPoints />} />}>
+          <Route path={REPORTS_PATH} element={<ReportsRoute />} />
+        </Route>
+        <Route element={<MemberLayout />}>
           <Route path="/resume/master" element={<MasterResumeRoute />} />
           <Route path="/preparation" element={<PreparationListRoute />} />
           <Route path="/preparation/new" element={<PreparationNewRoute />} />
