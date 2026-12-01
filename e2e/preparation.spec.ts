@@ -59,6 +59,51 @@ async function registerPosting(page: Page, companyName = '새 공고') {
   return new URL(page.url()).pathname;
 }
 
+test('홈에서 역량 리포트로 이동하고 새로고침해도 선택한 탭을 유지한다', async ({ page }) => {
+  await mockMember(page);
+  await page.goto('/home');
+  const nav = page.getByRole('navigation', { name: '주 메뉴' });
+  await expect(nav.getByRole('link')).toHaveText(['홈', '지원준비', '역량 리포트']);
+  const reportLink = nav.getByRole('link', { name: '역량 리포트' });
+  await reportLink.click();
+  await expect(page).toHaveURL('/reports');
+  await expect(page.getByRole('heading', { level: 1, name: '역량 리포트' })).toBeVisible();
+  expect((await page.reload())?.status()).toBe(200);
+  await expect(reportLink).toHaveAttribute('aria-current', 'page');
+  const footer = page.getByRole('contentinfo');
+  await expect(footer.getByRole('button', { name: '이용약관' })).toBeVisible();
+  await expect(footer.getByRole('button', { name: '개인정보처리방침' })).toBeVisible();
+  await expect(page.getByText(/현재는 예시 공고를 표시하고 있어요/)).toBeVisible();
+  await page.getByRole('searchbox').fill('카카오');
+  const list = page.getByRole('list', { name: '공고별 역량 리포트' });
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await list.getByRole('button', { name: /카카오페이.*리포트 확인하기/ }).click();
+  await expect(page.getByText(/상세 리포트는 준비 중이에요/)).toBeVisible();
+  await footer.getByRole('button', { name: '고객지원' }).click();
+  await expect(page).toHaveURL('/support');
+});
+
+test('비로그인 사용자가 역량 리포트 주소를 열면 로그인으로 이동한다', async ({ page }) => {
+  await page.goto('/reports');
+  await expect(page).toHaveURL('/login');
+});
+
+test('리포트 헤더에 포인트가 표시되는 너비에서만 잔액을 조회한다', async ({ page }) => {
+  await mockMember(page);
+  let reads = 0;
+  await page.route('**/api/home/points', (route) => {
+    reads++;
+    return route.fulfill({ json: { data: { balance: 300 } } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/reports');
+  await expect(page.getByRole('button', { name: /카카오페이.*리포트 확인하기/ })).toBeVisible();
+  expect(reads).toBe(0);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.getByLabel('보유 포인트 300P')).toBeVisible();
+  expect(reads).toBe(1);
+});
+
 async function seedIndependentDocuments(page: Page) {
   await page.goto('/preparation');
   await page.evaluate(
@@ -192,9 +237,9 @@ test('홈 → 지원 준비 → 공고 등록 → 마스터본 선행 작성 분
   await mockMember(page, false, false);
   await page.goto('/home');
   const navigation = page.getByRole('navigation', { name: '주 메뉴' });
-  await navigation.getByRole('link', { name: '지원 준비' }).click();
+  await navigation.getByRole('link', { name: '지원준비' }).click();
   await expect(page).toHaveURL('/preparation');
-  await expect(navigation.getByRole('link', { name: '지원 준비' })).toHaveAttribute(
+  await expect(navigation.getByRole('link', { name: '지원준비' })).toHaveAttribute(
     'aria-current',
     'page',
   );
@@ -384,4 +429,17 @@ test('홈에서 마스터본을 직접 편집하고 저장 후 홈으로 돌아�
   await page.screenshot({ path: testInfo.outputPath('master-resume-home.png') });
   await page.getByRole('button', { name: '저장하고 홈으로', exact: true }).click();
   await expect(page).toHaveURL('/home');
+});
+
+test('지원준비에서 리포트를 열 때 서버 세션이 만료되면 로그인으로 이동한다', async ({ page }) => {
+  await mockMember(page);
+  await page.goto('/preparation');
+  await expect(page.getByRole('button', { name: '김위버 프로필' })).toBeVisible();
+  await page.route('**/api/home/points', (route) => route.fulfill({ status: 401 }));
+  await page.route('**/api/auth/reissue', (route) => route.fulfill({ status: 401 }));
+
+  await page.getByRole('link', { name: '역량 리포트' }).click();
+
+  await expect(page).toHaveURL('/login');
+  await expect(page.getByRole('heading', { name: '역량 리포트' })).toHaveCount(0);
 });
