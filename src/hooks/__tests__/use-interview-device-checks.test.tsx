@@ -90,9 +90,49 @@ beforeEach(() => {
   });
   vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe('useInterviewDeviceChecks', () => {
+  it('처음부터 mute 상태인 마이크는 ready로 표시하지 않는다', async () => {
+    const microphone = createStream('microphone');
+    microphone.track.muted = true;
+    getUserMedia.mockResolvedValueOnce(microphone);
+    const { result } = renderHook(() => useInterviewDeviceChecks());
+    await act(() => result.current.requestMicrophone());
+    expect(result.current.microphone.status).toBe('error');
+    expect(result.current.hasSound).toBe(false);
+    expect(microphone.track.stop).toHaveBeenCalled();
+  });
+  it('장비 요청이 멈추면 안내하고 늦게 도착한 스트림을 해제한다', async () => {
+    vi.useFakeTimers();
+    const camera = createStream('camera');
+    let resolve!: (stream: typeof camera) => void;
+    getUserMedia.mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    const { result } = renderHook(() => useInterviewDeviceChecks({ requestTimeoutMs: 10_000 }));
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = result.current.requestCamera();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+      await pending;
+    });
+    expect(result.current.camera.status).toBe('error');
+    expect(result.current.camera.error).toContain('권한 요청');
+    await act(async () => {
+      resolve(camera);
+    });
+    expect(camera.track.stop).toHaveBeenCalled();
+    expect(result.current.camera.stream).toBeNull();
+  });
+
   it('권한은 자동 요청하지 않고 장비별로 요청하며 종료 시 모두 해제한다', async () => {
     const camera = createStream('camera');
     const microphone = createStream('microphone');
@@ -129,9 +169,10 @@ describe('useInterviewDeviceChecks', () => {
     expect(result.current.level.current).toBeGreaterThan(0);
   });
 
-  it('마이크가 음소거되면 입력 확인을 무효화하고 다시 소리가 들어오면 복구한다', async () => {
+  it('마이크가 ended 없이 mute만 보내도 연결 이상으로 처리하고 재연결 후 복구한다', async () => {
     const microphone = createStream('microphone');
-    getUserMedia.mockResolvedValue(microphone);
+    const replacement = createStream('microphone', 'replacement');
+    getUserMedia.mockResolvedValueOnce(microphone).mockResolvedValueOnce(replacement);
     const { result } = renderHook(() => useInterviewDeviceChecks());
     await act(() => result.current.requestMicrophone());
     sample = 144;
@@ -141,7 +182,9 @@ describe('useInterviewDeviceChecks', () => {
     nextFrame();
     expect(result.current.hasSound).toBe(false);
     expect(result.current.level.current).toBe(0);
-    microphone.track.muted = false;
+    expect(result.current.microphone.status).toBe('error');
+    expect(microphone.track.stop).toHaveBeenCalled();
+    await act(() => result.current.requestMicrophone());
     for (let i = 0; i < 3; i++) nextFrame();
     expect(result.current.hasSound).toBe(true);
   });

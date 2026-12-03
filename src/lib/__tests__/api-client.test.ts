@@ -7,6 +7,61 @@ describe('apiRequest', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it('재발급 서버의 503은 인증 역할을 지우지 않고 다음 시도를 허용한다', async () => {
+    vi.resetModules();
+    let attempts = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/csrf'))
+          return new Response(JSON.stringify({ data: { csrfToken: 'csrf' } }));
+        attempts += 1;
+        if (attempts === 1) return new Response(null, { status: 503 });
+        return new Response(JSON.stringify({ data: { accessToken: 'renewed' } }));
+      }),
+    );
+    const { setAccessToken, setAuthRole, getAuthRole } = await import('../auth-token');
+    const { reissueAccessTokenWithRefreshCookie } = await import('../api-client');
+    setAccessToken('expired');
+    setAuthRole('APPLICANT');
+    await expect(reissueAccessTokenWithRefreshCookie()).rejects.toMatchObject({ status: 503 });
+    expect(getAuthRole()).toBe('APPLICANT');
+    await expect(reissueAccessTokenWithRefreshCookie()).resolves.toMatchObject({
+      data: { accessToken: 'renewed' },
+    });
+    expect(attempts).toBe(2);
+  });
+
+  it('멈춘 재발급 요청은 중단하고 다음 재시도에서 새 네트워크 요청을 만든다', async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    let attempts = 0;
+    let firstSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, options: RequestInit) => {
+        if (url.endsWith('/csrf'))
+          return new Response(JSON.stringify({ data: { csrfToken: 'csrf' } }));
+        attempts += 1;
+        if (attempts === 1) {
+          firstSignal = options.signal as AbortSignal;
+          return new Promise<Response>(() => {});
+        }
+        return new Response(JSON.stringify({ data: { accessToken: 'renewed' } }));
+      }),
+    );
+    const { reissueAccessTokenWithRefreshCookie } = await import('../api-client');
+    const failed = reissueAccessTokenWithRefreshCookie().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await failed).toMatchObject({ name: 'TimeoutError' });
+    expect(firstSignal?.aborted).toBe(true);
+    await expect(reissueAccessTokenWithRefreshCookie()).resolves.toMatchObject({
+      data: { accessToken: 'renewed' },
+    });
+    expect(attempts).toBe(2);
   });
 
   it('GET 요청에는 CSRF 토큰을 요청하지 않는다', async () => {

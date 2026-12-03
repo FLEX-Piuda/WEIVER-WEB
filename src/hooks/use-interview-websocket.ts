@@ -62,6 +62,7 @@ export function useInterviewWebSocket() {
    */
   const stompErrorFiredRef = useRef(false);
   const finishedRef = useRef(false);
+  const startRequestedRef = useRef(false);
 
   /** AC6: 현재 재시도 횟수 */
   const retryCountRef = useRef(0);
@@ -158,6 +159,7 @@ export function useInterviewWebSocket() {
 
   const handleMessage = useCallback(
     (msg: IMessage) => {
+      if (finishedRef.current || useInterviewStore.getState().status === 'ERROR') return;
       let payload: InterviewMessage;
       try {
         payload = JSON.parse(msg.body) as InterviewMessage;
@@ -204,6 +206,7 @@ export function useInterviewWebSocket() {
 
       stompErrorFiredRef.current = false;
       finishedRef.current = false;
+      startRequestedRef.current = false;
       retryCountRef.current = 0;
       clearSubscribeReceiptTimer();
       clearStartResponseTimer();
@@ -220,8 +223,8 @@ export function useInterviewWebSocket() {
         clearStartResponseTimer();
         startResponseTimerRef.current = setTimeout(() => {
           if (!useInterviewStore.getState().interviewSessionId) {
+            disconnect();
             setError('면접 세션 시작 응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.');
-            void client.deactivate();
           }
         }, START_RESPONSE_TIMEOUT_MS);
       };
@@ -233,8 +236,13 @@ export function useInterviewWebSocket() {
         },
         // AC6: reconnectDelay 0으로 설정 — 재연결은 beforeConnect에서 직접 제어
         reconnectDelay: 0,
+        connectionTimeout: 10_000,
 
         onConnect: () => {
+          if (finishedRef.current || useInterviewStore.getState().status === 'ERROR') {
+            void client.deactivate();
+            return;
+          }
           const isReconnect = retryCountRef.current > 0 || prevStatusRef.current !== null;
 
           // 재연결 성공 시 카운터 초기화
@@ -245,13 +253,16 @@ export function useInterviewWebSocket() {
 
           // 구독 (재연결 후에도 반드시 재구독 필요)
           const receiptId = `interview-subscribe-${Date.now()}`;
-          let startPublished = false;
-
           const publishStartOnce = () => {
-            if (startPublished || isReconnect) return;
-            startPublished = true;
+            if (startRequestedRef.current || !client.connected || finishedRef.current) return;
+            startRequestedRef.current = true;
             clearSubscribeReceiptTimer();
-            publishStart(client);
+            try {
+              publishStart(client);
+            } catch {
+              setError('면접 시작 요청을 보내지 못했어요. 공고에서 다시 시작해 주세요.');
+              void client.deactivate();
+            }
           };
 
           client.watchForReceipt(receiptId, publishStartOnce);
@@ -264,6 +275,8 @@ export function useInterviewWebSocket() {
             setStatus(prev ?? 'SUBSCRIBED');
           } else {
             setStatus('SUBSCRIBED');
+          }
+          if (!startRequestedRef.current) {
             // receipt 미지원 서버에서도 멈추지 않도록 짧은 fallback 이후 시작 요청
             subscribeReceiptTimerRef.current = setTimeout(
               publishStartOnce,
@@ -310,6 +323,7 @@ export function useInterviewWebSocket() {
         },
 
         onWebSocketClose: () => {
+          clearSubscribeReceiptTimer();
           // 정상 종료 처리로 발생한 close에서는 재연결하지 않는다.
           if (finishedRef.current) return;
 
@@ -317,6 +331,12 @@ export function useInterviewWebSocket() {
           // onStompError가 이미 ERROR로 바꿨으므로 상태를 덮어쓰지 않는다(오류 배너 유지).
           if (stompErrorFiredRef.current) {
             stompErrorFiredRef.current = false;
+            return;
+          }
+
+          if (useInterviewStore.getState().status === 'CONNECTING') {
+            setError('면접 서버에 연결하지 못했어요. 공고에서 다시 시작해 주세요.');
+            void client.deactivate();
             return;
           }
 
@@ -373,6 +393,7 @@ export function useInterviewWebSocket() {
       clearRetryTimer,
       clearStartResponseTimer,
       clearSubscribeReceiptTimer,
+      disconnect,
       giveUpReconnect,
       handleMessage,
       isActiveStatus,

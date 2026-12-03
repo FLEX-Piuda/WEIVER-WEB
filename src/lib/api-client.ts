@@ -1,4 +1,5 @@
 import { clearAccessToken, getAccessToken, setAccessToken } from './auth-token';
+import { requestWithDeadline } from './request-with-deadline';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'https://api.weiverai.com';
 const CSRF_HEADER_NAME = 'X-XSRF-TOKEN';
@@ -107,21 +108,28 @@ function getXsrfCookieToken() {
 }
 
 async function fetchCsrfToken() {
-  const response = await fetch(`${API_BASE_URL}/api/auth/csrf`, {
-    method: 'GET',
-    cache: 'no-store',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
+  return requestWithDeadline(
+    async (signal) => {
+      const response = await fetch(`${API_BASE_URL}/api/auth/csrf`, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'include',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        throw new ApiError('CSRF token request failed', response.status);
+      }
+
+      const result = (await response.json()) as ApiResponse<CsrfData>;
+      return getXsrfCookieToken() ?? result.data.csrfToken;
     },
-  });
-
-  if (!response.ok) {
-    throw new ApiError('CSRF token request failed', response.status);
-  }
-
-  const result = (await response.json()) as ApiResponse<CsrfData>;
-  return getXsrfCookieToken() ?? result.data.csrfToken;
+    new AbortController(),
+    15_000,
+  );
 }
 
 async function getCsrfToken() {
@@ -136,26 +144,35 @@ async function getCsrfToken() {
 }
 
 async function fetchReissuedAccessToken() {
-  const headers = new Headers();
-  headers.set(CSRF_HEADER_NAME, await getCsrfToken());
+  return requestWithDeadline(
+    async (signal) => {
+      const headers = new Headers();
+      headers.set(CSRF_HEADER_NAME, await getCsrfToken());
+      if (signal.aborted) throw signal.reason;
 
-  const response = await fetch(`${API_BASE_URL}${REISSUE_PATH}`, {
-    method: 'POST',
-    credentials: 'include',
-    headers,
-  });
+      const response = await fetch(`${API_BASE_URL}${REISSUE_PATH}`, {
+        method: 'POST',
+        credentials: 'include',
+        signal,
+        headers,
+      });
 
-  if (!response.ok) {
-    clearAccessToken();
-    throw new ApiError(REISSUE_FAILED_MESSAGE, response.status, undefined, undefined, {
-      isReissueFailure: true,
-    });
-  }
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) clearAccessToken();
+        throw new ApiError(REISSUE_FAILED_MESSAGE, response.status, undefined, undefined, {
+          isReissueFailure: true,
+        });
+      }
 
-  const result = (await response.json()) as ApiResponse<ReissueAccessTokenData>;
-  setAccessToken(result.data.accessToken);
-  csrfTokenPromise = null;
-  return result;
+      const result = (await response.json()) as ApiResponse<ReissueAccessTokenData>;
+      if (signal.aborted) throw signal.reason;
+      setAccessToken(result.data.accessToken);
+      csrfTokenPromise = null;
+      return result;
+    },
+    new AbortController(),
+    15_000,
+  );
 }
 
 export async function reissueAccessTokenWithRefreshCookie() {
