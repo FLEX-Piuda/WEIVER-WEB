@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getSupportedAudioMimeType } from '@/lib/audio-recording';
+import { requestWithDeadline } from '@/lib/request-with-deadline';
 
 export { getSupportedAudioMimeType, isAudioRecordingSupported } from '@/lib/audio-recording';
 
@@ -55,7 +56,7 @@ export interface UseAudioRecorderReturn {
   maxDurationMs: number;
   /** 현재 녹음 경과 시간(ms). 녹음 중이 아니면 0. AC5 (a) 클릭 시점 판정용 */
   getElapsedMs: () => number;
-  start: () => Promise<AudioRecorderStartResult>;
+  start: (deviceId?: string) => Promise<AudioRecorderStartResult>;
   /** `MediaRecorder.state === 'recording'`일 때만 동작한다. 그 밖에는 `null`로 resolve한다. */
   stop: () => Promise<AudioRecordingResult | null>;
   /** 정지 + 트랙 해제 + 청크 폐기 + 경과 시간 0. 여러 번 호출해도 안전하다. */
@@ -64,7 +65,10 @@ export interface UseAudioRecorderReturn {
 
 function releaseStream(stream: MediaStream | null, onTrackEnded?: (() => void) | null) {
   stream?.getTracks().forEach((track) => {
-    if (onTrackEnded) track.removeEventListener('ended', onTrackEnded);
+    if (onTrackEnded) {
+      track.removeEventListener('ended', onTrackEnded);
+      track.removeEventListener('mute', onTrackEnded);
+    }
     try {
       track.stop();
     } catch {
@@ -84,6 +88,7 @@ export function useAudioRecorder({
   const statusRef = useRef<AudioRecorderStatus>('idle');
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const startController = useRef<AbortController | null>(null);
   /** 마이크 트랙 `ended` 리스너. 정리 시 removeEventListener로 해제한다. */
   const trackEndedHandlerRef = useRef<(() => void) | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -128,6 +133,8 @@ export function useAudioRecorder({
   /** 진행 중인 녹음·스트림을 모두 버린다(상태 갱신 없음). */
   const teardown = useCallback(() => {
     generationRef.current += 1;
+    startController.current?.abort();
+    startController.current = null;
     clearTimers();
 
     const recorder = recorderRef.current;
@@ -198,93 +205,122 @@ export function useAudioRecorder({
     });
   }, [clearTimers, getElapsedMs, setStatus, teardown]);
 
-  const start = useCallback((): Promise<AudioRecorderStartResult> => {
-    if (statusRef.current === 'recording') return Promise.resolve('started');
-    if (startPromiseRef.current) return startPromiseRef.current;
+  const start = useCallback(
+    (deviceId?: string): Promise<AudioRecorderStartResult> => {
+      if (statusRef.current === 'recording') return Promise.resolve('started');
+      if (startPromiseRef.current) return startPromiseRef.current;
 
-    // 이전 녹음 잔여물(stopping 등)을 정리하고 새로 시작한다.
-    teardown();
-    const generation = generationRef.current;
-    setStatus('starting');
-    setElapsedSeconds(0);
+      // 이전 녹음 잔여물(stopping 등)을 정리하고 새로 시작한다.
+      teardown();
+      const generation = generationRef.current;
+      setStatus('starting');
+      setElapsedSeconds(0);
 
-    const run = async (): Promise<AudioRecorderStartResult> => {
-      let stream: MediaStream | null = null;
-      let trackEndedHandler: (() => void) | null = null;
+      const run = async (): Promise<AudioRecorderStartResult> => {
+        let stream: MediaStream | null = null;
+        let trackEndedHandler: (() => void) | null = null;
 
-      const fail = (): AudioRecorderStartResult => {
-        releaseStream(stream, trackEndedHandler);
-        if (generation !== generationRef.current) return 'cancelled';
-        setStatus('idle');
-        return 'failed';
-      };
+        const fail = (): AudioRecorderStartResult => {
+          releaseStream(stream, trackEndedHandler);
+          if (generation !== generationRef.current) return 'cancelled';
+          setStatus('idle');
+          return 'failed';
+        };
 
-      try {
-        const mimeType = getSupportedAudioMimeType();
-        if (!mimeType || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
+        try {
+          const mimeType = getSupportedAudioMimeType();
+          if (!mimeType || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
+            return fail();
+          }
+
+          const controller = new AbortController();
+          startController.current = controller;
+          stream = await requestWithDeadline(
+            async (signal) => {
+              const acquired = await navigator.mediaDevices.getUserMedia({
+                audio:
+                  deviceId && deviceId !== 'default' ? { deviceId: { exact: deviceId } } : true,
+              });
+              if (signal.aborted) {
+                releaseStream(acquired);
+                throw signal.reason;
+              }
+              return acquired;
+            },
+            controller,
+            10_000,
+          );
+          if (startController.current === controller) startController.current = null;
+          if (generation !== generationRef.current) {
+            releaseStream(stream);
+            return 'cancelled';
+          }
+          if (
+            !stream
+              .getTracks()
+              .some(
+                (track) => track.readyState === 'live' && track.enabled !== false && !track.muted,
+              )
+          )
+            return fail();
+
+          const recorder = new MediaRecorder(stream, { mimeType });
+          chunksRef.current = [];
+          recorder.ondataavailable = (event: BlobEvent) => {
+            if (generation !== generationRef.current) return;
+            if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
+          };
+          // 예상하지 못한 정지(트랙 ended, recorder error/stop). stop()은 onstop을 덮어쓰므로
+          // 여기 걸린 onstop은 stop()/cancel() 없이 브라우저가 녹음을 끝낸 경우에만 실행된다.
+          const handleInterrupted = () => {
+            if (generation !== generationRef.current) return;
+            if (statusRef.current !== 'recording') return;
+            teardown();
+            setStatus('idle');
+            setElapsedSeconds(0);
+            onInterruptedRef.current?.();
+          };
+          recorder.onstop = handleInterrupted;
+          recorder.onerror = handleInterrupted;
+          trackEndedHandler = handleInterrupted;
+          stream.getTracks().forEach((track) => {
+            track.addEventListener('ended', handleInterrupted, { once: true });
+            track.addEventListener('mute', handleInterrupted, { once: true });
+          });
+          recorder.start();
+
+          streamRef.current = stream;
+          trackEndedHandlerRef.current = handleInterrupted;
+          recorderRef.current = recorder;
+          startedAtRef.current = Date.now();
+          setStatus('recording');
+
+          tickTimerRef.current = setInterval(() => {
+            setElapsedSeconds(Math.min(Math.floor(getElapsedMs() / 1000), maxDurationMs / 1000));
+          }, ELAPSED_TICK_MS);
+
+          autoStopTimerRef.current = setTimeout(() => {
+            autoStopTimerRef.current = null;
+            setElapsedSeconds(Math.floor(maxDurationMs / 1000));
+            void stopInternal().then((result) => {
+              if (result) onAutoStopRef.current?.(result);
+            });
+          }, maxDurationMs);
+
+          return 'started';
+        } catch {
           return fail();
         }
+      };
 
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (generation !== generationRef.current) {
-          releaseStream(stream);
-          return 'cancelled';
-        }
-
-        const recorder = new MediaRecorder(stream, { mimeType });
-        chunksRef.current = [];
-        recorder.ondataavailable = (event: BlobEvent) => {
-          if (generation !== generationRef.current) return;
-          if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
-        };
-        // 예상하지 못한 정지(트랙 ended, recorder error/stop). stop()은 onstop을 덮어쓰므로
-        // 여기 걸린 onstop은 stop()/cancel() 없이 브라우저가 녹음을 끝낸 경우에만 실행된다.
-        const handleInterrupted = () => {
-          if (generation !== generationRef.current) return;
-          if (statusRef.current !== 'recording') return;
-          teardown();
-          setStatus('idle');
-          setElapsedSeconds(0);
-          onInterruptedRef.current?.();
-        };
-        recorder.onstop = handleInterrupted;
-        recorder.onerror = handleInterrupted;
-        trackEndedHandler = handleInterrupted;
-        stream.getTracks().forEach((track) => {
-          track.addEventListener('ended', handleInterrupted, { once: true });
-        });
-        recorder.start();
-
-        streamRef.current = stream;
-        trackEndedHandlerRef.current = handleInterrupted;
-        recorderRef.current = recorder;
-        startedAtRef.current = Date.now();
-        setStatus('recording');
-
-        tickTimerRef.current = setInterval(() => {
-          setElapsedSeconds(Math.min(Math.floor(getElapsedMs() / 1000), maxDurationMs / 1000));
-        }, ELAPSED_TICK_MS);
-
-        autoStopTimerRef.current = setTimeout(() => {
-          autoStopTimerRef.current = null;
-          setElapsedSeconds(Math.floor(maxDurationMs / 1000));
-          void stopInternal().then((result) => {
-            if (result) onAutoStopRef.current?.(result);
-          });
-        }, maxDurationMs);
-
-        return 'started';
-      } catch {
-        return fail();
-      }
-    };
-
-    const promise: Promise<AudioRecorderStartResult> = run().finally(() => {
-      if (startPromiseRef.current === promise) startPromiseRef.current = null;
-    });
-    startPromiseRef.current = promise;
-    return promise;
-  }, [getElapsedMs, maxDurationMs, setStatus, stopInternal, teardown]);
+      const promise: Promise<AudioRecorderStartResult> = run().finally(() => {
+        if (startPromiseRef.current === promise) startPromiseRef.current = null;
+      });
+      startPromiseRef.current = promise;
+      return promise;
+    },
+    [getElapsedMs, maxDurationMs, setStatus, stopInternal, teardown],
+  );
 
   const stop = useCallback(() => {
     if (recorderRef.current) {

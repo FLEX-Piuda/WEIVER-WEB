@@ -28,6 +28,7 @@ function GuideExample({
     <InterviewPreparationGuide
       {...args}
       devices={{
+        releaseDevices: fn(),
         camera,
         microphone,
         hasSound,
@@ -68,6 +69,7 @@ const meta = {
   },
   args: {
     devices: {
+      releaseDevices: fn(),
       camera: idle,
       microphone: idle,
       hasSound: false,
