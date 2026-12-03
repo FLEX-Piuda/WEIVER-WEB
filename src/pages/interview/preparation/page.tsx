@@ -1,17 +1,42 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { ProtectedRouteGuard } from '@/components/common/protected-route-guard';
 import { useInterviewDeviceChecks } from '@/hooks/use-interview-device-checks';
 import { PREPARATION_PATH, postingPath } from '@/lib/preparation-paths';
 import { usePreparationStore } from '@/store/preparation-store';
+import { useInterviewStore } from '@/store/interview-store';
+
+import { InterviewSession } from '../session/session';
 
 import { InterviewPreparationGuide } from './guide';
 
 function ConnectedGuide({ postingId }: { postingId: string }) {
   const navigate = useNavigate();
-  const devices = useInterviewDeviceChecks();
+  const [started, setStarted] = useState(false);
+  const devices = useInterviewDeviceChecks({ requestTimeoutMs: started ? 10_000 : undefined });
+  const posting = usePreparationStore((state) =>
+    state.postings.find((item) => item.id === postingId),
+  );
+  if (started && posting)
+    return (
+      <InterviewSession
+        companyName={posting.companyName}
+        positionName={posting.positionName}
+        devices={devices}
+        onComplete={() => navigate(postingPath(postingId))}
+        onExit={() => navigate(postingPath(postingId))}
+      />
+    );
   return (
-    <InterviewPreparationGuide devices={devices} onExit={() => navigate(postingPath(postingId))} />
+    <InterviewPreparationGuide
+      devices={devices}
+      onExit={() => navigate(postingPath(postingId))}
+      onStart={() => {
+        useInterviewStore.getState().reset();
+        setStarted(true);
+      }}
+    />
   );
 }
 
