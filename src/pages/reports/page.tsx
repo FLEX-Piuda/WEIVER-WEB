@@ -88,12 +88,7 @@ export default function ReportsPage({ state, onOpenReport, onRetry }: ReportsPag
                     companyName={report.companyName}
                     positionName={report.positionName}
                     headingAs="h2"
-                    rows={[
-                      {
-                        label: 'AI 모의면접',
-                        value: `${report.sessions.length.toLocaleString('ko-KR')}회 진행`,
-                      },
-                    ]}
+                    interviewCount={report.sessions.length}
                     actionLabel="리포트 확인하기"
                     onAction={() => onOpenReport(report)}
                   />

@@ -6,7 +6,8 @@ type JobPostingCardProps = {
   companyName: string;
   positionName: string;
   headingAs: 'h2' | 'h3';
-  rows: { label: string; value: string }[];
+  interviewCount: number;
+  additionalRows?: { label: string; value: string }[];
   actionLabel: string;
   onAction?: () => void;
 };
@@ -15,10 +16,16 @@ export function JobPostingCard({
   companyName,
   positionName,
   headingAs: Heading,
-  rows,
+  interviewCount,
+  additionalRows = [],
   actionLabel,
   onAction,
 }: JobPostingCardProps) {
+  const rows = [
+    ...additionalRows,
+    { label: 'AI 모의면접', value: `${interviewCount.toLocaleString('ko-KR')}회 진행` },
+  ];
+
   return (
     <article
       aria-label={`${companyName} ${positionName}`}
