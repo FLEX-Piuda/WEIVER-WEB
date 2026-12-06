@@ -57,7 +57,7 @@ export function ReportSummary({ report }: { report: InterviewReport }) {
             >
               <dt className="text-body2 text-text-primary font-semibold">{label}</dt>
               <dd className="text-body2 text-text-secondary whitespace-pre-line">
-                {rationale && unassessed ? (
+                {unassessed ? (
                   <span className="bg-primary-200 text-caption text-primary-800 mr-2 inline-block rounded px-1.5 py-0.5">
                     미평가
                   </span>
