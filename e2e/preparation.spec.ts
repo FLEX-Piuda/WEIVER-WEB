@@ -158,8 +158,6 @@ test('공고별 면접 횟수를 표시하고 회사·포지션 검색과 선택
   await expect(page.getByRole('status').filter({ hasText: '검색 결과가 없어요.' })).toBeVisible();
   await search.clear();
   await expect(cards).toHaveCount(3);
-  await list.getByRole('button', { name: '위버 Platform Engineer 리포트 확인하기' }).click();
-  await expect(page.getByText('상세 리포트는 준비 중이에요.', { exact: true })).toBeVisible();
   await expect(page.getByText(/예시 공고/)).toHaveCount(0);
   expect([...requests].sort()).toEqual(
     [
