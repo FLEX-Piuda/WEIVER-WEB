@@ -55,6 +55,30 @@ describe('스킬핏 원문 해석', () => {
     expect(result.technical.score).toBeNull();
   });
 
+  it.each(['', ' \t '])('빈 근거 ID %j만 남은 구형 응답은 빈 분석이다', (id) => {
+    expect(
+      readSkillAnalysis({
+        criteria_summary: { learning: { evidence_ids: [id, 'missing'] } },
+        evidence: [{ id, criterion: 'learning', status: 'active', quote: '연결되지 않은 답변' }],
+      }).state,
+    ).toBe('empty');
+  });
+
+  it('평가와 함께 온 공백 ID는 제외하고 유효 ID는 원본 그대로 연결한다', () => {
+    const record = { criterion: 'learning', status: 'active', quote: '측정 결과를 검토했습니다.' };
+    const valid = { ...record, id: ' answer-1 ' };
+    const result = readSkillAnalysis({
+      criteria_summary: {
+        learning: { assessment_status: 'scored', score: 4, evidence_ids: ['', ' ', valid.id] },
+      },
+      evidence: [{ ...record, id: '' }, { ...record, id: ' ' }, valid],
+    });
+    expect(result).toMatchObject({ state: 'ready' });
+    if (result.state === 'ready') {
+      expect(result.skills[0].quotes.map(({ id }) => id)).toEqual([valid.id]);
+    }
+  });
+
   it.each([
     ['scored', '4'],
     ['scored', 6],
