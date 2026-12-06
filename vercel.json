@@ -45,6 +45,10 @@
       "destination": "/app.html"
     },
     {
+      "source": "/reports/:interviewSessionId",
+      "destination": "/app.html"
+    },
+    {
       "source": "/resume/master",
       "destination": "/app.html"
     },
