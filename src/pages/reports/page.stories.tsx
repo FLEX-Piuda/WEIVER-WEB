@@ -7,8 +7,8 @@ import { MemberLayoutView } from '@/components/common/member-layout';
 import { REPORTS_PATH } from '@/lib/report-paths';
 import { HeaderPoints } from '@/pages/home/_components/points-summary';
 
+import { sampleReports } from './_storybook/fixtures';
 import ReportsPage from './page';
-import { sampleReports } from './sample-reports';
 
 const meta = {
   title: 'Pages/Reports/List',
@@ -29,7 +29,7 @@ const meta = {
   args: {
     state: {
       status: 'ready',
-      reports: sampleReports,
+      data: sampleReports,
     },
     onOpenReport: fn(),
     onRetry: fn(),
@@ -45,11 +45,14 @@ export const Populated: Story = {
     await expect(canvas.getByRole('list', { name: '공고별 역량 리포트' })).toBeVisible();
     await expect(within(canvas.getByRole('main')).getAllByRole('listitem')).toHaveLength(3);
     await expect(canvas.getByRole('contentinfo')).toBeVisible();
-    await expect(canvas.getByText('2회 진행')).toBeVisible();
+    const first = within(canvas.getByRole('article', { name: '카카오페이 AI 서비스 기획' }));
+    await expect(first.getByRole('heading', { level: 2, name: 'AI 서비스 기획' })).toBeVisible();
+    await expect(first.getByText('2회 진행')).toBeVisible();
     await userEvent.click(
-      canvas.getByRole('button', { name: '카카오페이 AI 서비스 기획 리포트 확인하기' }),
+      first.getByRole('button', { name: '카카오페이 AI 서비스 기획 리포트 확인하기' }),
     );
-    await expect(args.onOpenReport).toHaveBeenCalledWith('kakaopay');
+    await expect(args.onOpenReport).toHaveBeenCalledTimes(1);
+    await expect(args.onOpenReport).toHaveBeenCalledWith(sampleReports[0]);
   },
 };
 
@@ -74,7 +77,7 @@ export const Search: Story = {
 };
 
 export const Mobile: Story = { globals: { viewport: { value: 'mobile1', isRotated: false } } };
-export const Empty: Story = { args: { state: { status: 'ready', reports: [] } } };
+export const Empty: Story = { args: { state: { status: 'ready', data: [] } } };
 export const Loading: Story = { args: { state: { status: 'loading' } } };
 export const Failed: Story = {
   args: { state: { status: 'error' } },

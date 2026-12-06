@@ -8,6 +8,8 @@ import {
 } from '@/pages/preparation/resume/_model/resume-sections';
 import { usePreparationStore } from '@/store/preparation-store';
 
+import { reportPostingFixtures } from '../fixtures/report-postings';
+
 const ok = (data: unknown) => HttpResponse.json({ status: 'OK', code: 200, data, message: 'OK' });
 const unauthorized = () => HttpResponse.json({ message: '로그인이 필요해요.' }, { status: 401 });
 const isMember = () => sessionStorage.getItem('weiver.auth.role') === 'APPLICANT';
@@ -78,6 +80,22 @@ export const homeHandlers = [
         interviewCount: 0,
       })),
     });
+  }),
+  http.get('*/api/job-postings', async () => {
+    if (!isMember()) return unauthorized();
+    await delay(150);
+    return ok(reportPostingFixtures.map(({ posting }) => posting));
+  }),
+  http.get('*/api/job-postings/:postingPublicId/interviews', async ({ params }) => {
+    if (!isMember()) return unauthorized();
+    await delay(150);
+    const entry = reportPostingFixtures.find(
+      ({ posting }) => posting.postingPublicId === params.postingPublicId,
+    );
+    if (!entry) {
+      return HttpResponse.json({ message: '공고를 찾을 수 없어요.' }, { status: 404 });
+    }
+    return ok(entry.sessions);
   }),
   http.post('*/api/inquiries', async ({ request }) => {
     if (!isMember()) return unauthorized();
