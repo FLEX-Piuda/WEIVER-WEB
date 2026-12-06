@@ -1,4 +1,5 @@
 import { mockHomeApis } from './mocks/home-api';
+import { mockReportApis, reportPostings } from './mocks/report-api';
 import { expect, test, type Page } from '@playwright/test';
 
 const posting = {
@@ -59,8 +60,17 @@ async function registerPosting(page: Page, companyName = '새 공고') {
   return new URL(page.url()).pathname;
 }
 
+test('등록된 공고가 없으면 빈 리포트를 표시하고 회차를 조회하지 않는다', async ({ page }) => {
+  await mockMember(page);
+  const requests = await mockReportApis(page, []);
+  await page.goto('/reports');
+  await expect(page.getByText('아직 확인할 역량 리포트가 없어요.')).toBeVisible();
+  expect(requests).toEqual(['/api/job-postings']);
+});
+
 test('홈에서 역량 리포트로 이동하고 새로고침해도 선택한 탭을 유지한다', async ({ page }) => {
   await mockMember(page);
+  await mockReportApis(page);
   await page.goto('/home');
   const nav = page.getByRole('navigation', { name: '주 메뉴' });
   await expect(nav.getByRole('link')).toHaveText(['홈', '지원준비', '역량 리포트']);
@@ -73,23 +83,35 @@ test('홈에서 역량 리포트로 이동하고 새로고침해도 선택한 �
   const footer = page.getByRole('contentinfo');
   await expect(footer.getByRole('button', { name: '이용약관' })).toBeVisible();
   await expect(footer.getByRole('button', { name: '개인정보처리방침' })).toBeVisible();
-  await expect(page.getByText(/현재는 예시 공고를 표시하고 있어요/)).toBeVisible();
-  await page.getByRole('searchbox').fill('카카오');
   const list = page.getByRole('list', { name: '공고별 역량 리포트' });
-  await expect(list.getByRole('listitem')).toHaveCount(1);
-  await list.getByRole('button', { name: /카카오페이.*리포트 확인하기/ }).click();
-  await expect(page.getByText(/상세 리포트는 준비 중이에요/)).toBeVisible();
+  await expect(
+    list.getByRole('button', { name: '위버 Platform Engineer 리포트 확인하기' }),
+  ).toBeVisible();
   await footer.getByRole('button', { name: '고객지원' }).click();
   await expect(page).toHaveURL('/support');
 });
 
 test('비로그인 사용자가 역량 리포트 주소를 열면 로그인으로 이동한다', async ({ page }) => {
+  const requests = await mockReportApis(page);
   await page.goto('/reports');
   await expect(page).toHaveURL('/login');
+  expect(requests).toEqual([]);
+});
+
+test('회원 세션 복구에 실패하면 공고와 회차를 조회하지 않고 로그인으로 이동한다', async ({
+  page,
+}) => {
+  await mockMember(page);
+  const requests = await mockReportApis(page);
+  await page.route('**/api/auth/reissue', (route) => route.fulfill({ status: 401 }));
+  await page.goto('/reports');
+  await expect(page).toHaveURL('/login');
+  expect(requests).toEqual([]);
 });
 
 test('리포트 헤더에 포인트가 표시되는 너비에서만 잔액을 조회한다', async ({ page }) => {
   await mockMember(page);
+  await mockReportApis(page);
   let reads = 0;
   await page.route('**/api/home/points', (route) => {
     reads++;
@@ -97,11 +119,220 @@ test('리포트 헤더에 포인트가 표시되는 너비에서만 잔액을 �
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/reports');
-  await expect(page.getByRole('button', { name: /카카오페이.*리포트 확인하기/ })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '위버 Platform Engineer 리포트 확인하기' }),
+  ).toBeVisible();
   expect(reads).toBe(0);
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(page.getByLabel('보유 포인트 300P')).toBeVisible();
   expect(reads).toBe(1);
+});
+
+test('공고별 면접 횟수를 표시하고 회사·포지션 검색과 선택에 추가 요청이 없다', async ({ page }) => {
+  await mockMember(page);
+  const requests = await mockReportApis(page);
+  await page.goto('/reports');
+  const list = page.getByRole('list', { name: '공고별 역량 리포트' });
+  const cards = list.getByRole('listitem');
+  await expect(cards).toHaveCount(3);
+  await expect(list.getByRole('heading', { level: 2 })).toHaveText([
+    'UI 개발자',
+    'Platform Engineer',
+    'UI 개발자',
+  ]);
+  await expect(cards.nth(0)).toContainText('2회 진행');
+  await expect(cards.nth(1)).toContainText('1회 진행');
+  await expect(cards.nth(2)).toContainText('1회 진행');
+  await expect(page.getByText('공개채용')).toHaveCount(0);
+  await expect(page.getByText(/예시 공고/)).toHaveCount(0);
+
+  const search = page.getByRole('searchbox');
+  await search.fill('  bIt La  ');
+  await expect(cards).toHaveCount(2);
+  await expect(list.getByText('Orbit Labs', { exact: true })).toHaveCount(2);
+  await search.fill('  FoRm enG  ');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText('위버');
+  await search.fill('일치하지 않는 검색어');
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: '검색 결과가 없어요.' })).toBeVisible();
+  await search.clear();
+  await expect(cards).toHaveCount(3);
+  await expect(page.getByText(/예시 공고/)).toHaveCount(0);
+  expect([...requests].sort()).toEqual(
+    [
+      '/api/job-postings',
+      ...reportPostings.map(
+        ({ postingPublicId }) => `/api/job-postings/${postingPublicId}/interviews`,
+      ),
+    ].sort(),
+  );
+});
+
+test('리포트 카드는 1440px에서 3열, 390px에서 1열이며 키보드로 접근할 수 있다', async ({
+  page,
+}) => {
+  await mockMember(page);
+  await mockReportApis(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/reports');
+  const list = page.getByRole('list', { name: '공고별 역량 리포트' });
+  const cards = list.getByRole('listitem');
+  await expect(cards).toHaveCount(3);
+  const cardGrid = () =>
+    cards.evaluateAll((items) => {
+      const bounds = items.map((item) => item.getBoundingClientRect());
+      return {
+        columns: new Set(bounds.map(({ left }) => left)).size,
+        rows: new Set(bounds.map(({ top }) => top)).size,
+      };
+    });
+  await expect.poll(cardGrid).toEqual({ columns: 3, rows: 1 });
+  await page.getByRole('searchbox').focus();
+  for (const [index, name] of [
+    'Orbit Labs UI 개발자 리포트 확인하기',
+    '위버 Platform Engineer 리포트 확인하기',
+    'Orbit Labs UI 개발자 리포트 확인하기',
+  ].entries()) {
+    await page.keyboard.press('Tab');
+    await expect(cards.nth(index).getByRole('button', { name, exact: true })).toBeFocused();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(cardGrid).toEqual({ columns: 1, rows: 3 });
+});
+
+test('모든 공고의 면접 횟수가 0이면 빈 리포트를 표시한다', async ({ page }) => {
+  await mockMember(page);
+  const zeroSessionPosting = reportPostings[2];
+  const requests = await mockReportApis(page, [zeroSessionPosting]);
+  await page.goto('/reports');
+  await expect(page.getByText('아직 확인할 역량 리포트가 없어요.')).toBeVisible();
+  await expect(page.getByRole('list', { name: '공고별 역량 리포트' })).toHaveCount(0);
+  expect(requests).toEqual([
+    '/api/job-postings',
+    `/api/job-postings/${zeroSessionPosting.postingPublicId}/interviews`,
+  ]);
+});
+
+test('공고 목록과 마지막 회차 응답을 기다리는 동안 검색을 비활성화하고 일부 결과를 표시하지 않는다', async ({
+  page,
+}) => {
+  await mockMember(page);
+  const requests = await mockReportApis(page);
+  const pendingPath = `/api/job-postings/${reportPostings[0].postingPublicId}/interviews`;
+  const listResponse = Promise.withResolvers<void>();
+  const sessionResponse = Promise.withResolvers<void>();
+  await page.route('**/api/job-postings', async (route) => {
+    await listResponse.promise;
+    await route.fallback();
+  });
+  await page.route(`**${pendingPath}`, async (route) => {
+    await sessionResponse.promise;
+    await route.fallback();
+  });
+  const loading = page.getByRole('status').filter({ hasText: '역량 리포트를 불러오고 있어요.' });
+  try {
+    await page.goto('/reports');
+    await expect.poll(() => requests).toEqual(['/api/job-postings']);
+    await expect(loading).toBeVisible();
+    await expect(page.getByRole('searchbox')).toBeDisabled();
+    listResponse.resolve();
+    await expect
+      .poll(() => requests.filter((path) => path.endsWith('/interviews')).length)
+      .toBe(reportPostings.length);
+    await expect(loading).toBeVisible();
+    await expect(page.getByRole('searchbox')).toBeDisabled();
+    await expect(page.getByRole('list', { name: '공고별 역량 리포트' })).toHaveCount(0);
+  } finally {
+    listResponse.resolve();
+    sessionResponse.resolve();
+  }
+  await expect(
+    page.getByRole('button', { name: '위버 Platform Engineer 리포트 확인하기' }),
+  ).toBeVisible();
+  await expect(page.getByRole('searchbox')).toBeEnabled();
+});
+
+for (const failedRequest of ['공고 목록', '개별 회차']) {
+  test(`${failedRequest} 조회 실패 후 재시도하면 공고부터 다시 읽어 면접 횟수를 복구한다`, async ({
+    page,
+  }) => {
+    await mockMember(page);
+    const requests = await mockReportApis(page);
+    const failedPath =
+      failedRequest === '공고 목록'
+        ? '/api/job-postings'
+        : `/api/job-postings/${reportPostings[0].postingPublicId}/interviews`;
+    await page.route(
+      `**${failedPath}`,
+      (route) => route.fulfill({ status: 500, json: { message: '조회 실패' } }),
+      { times: 1 },
+    );
+    await page.goto('/reports');
+    const alert = page.getByRole('alert').filter({ hasText: '역량 리포트를 불러오지 못했어요.' });
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole('list', { name: '공고별 역량 리포트' })).toHaveCount(0);
+    await expect(page.getByText('아직 확인할 역량 리포트가 없어요.')).toHaveCount(0);
+    const retry = alert.getByRole('button', { name: '다시 시도' });
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    const cards = page.getByRole('list', { name: '공고별 역량 리포트' }).getByRole('listitem');
+    await expect(cards).toHaveCount(3);
+    await expect(cards.first()).toContainText('2회 진행');
+    await expect(alert).toHaveCount(0);
+    expect(requests.filter((path) => path === '/api/job-postings')).toHaveLength(2);
+    expect(requests.filter((path) => path === failedPath)).toHaveLength(2);
+  });
+}
+
+test('홈에서 지원서류와 면접 횟수를 확인하고 선택한 공고의 준비 상세로 이동한다', async ({
+  page,
+}) => {
+  await mockMember(page);
+  await page.route('**/api/home/postings', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          total: 2,
+          postings: [
+            {
+              ...posting,
+              documents: [
+                { kind: 'resume', status: 'complete', required: true },
+                { kind: 'coverLetter', status: 'inProgress', required: true },
+                { kind: 'portfolio', status: 'complete', required: true },
+              ],
+              interviewCount: 2,
+            },
+            {
+              id: 'posting-2',
+              companyName: '다른 기업',
+              positionName: '기획자',
+              documents: [],
+              interviewCount: 0,
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await page.goto('/home');
+  const cards = page.getByRole('list', { name: '준비 중인 공고 목록' }).getByRole('listitem');
+  await expect(cards.first()).toContainText('2/3 준비 완료');
+  await expect(cards.first()).toContainText('2회 진행');
+  await expect(cards.last()).toContainText('등록된 서류 없음');
+  await expect(cards.last()).toContainText('0회 진행');
+  await expect(
+    cards.last().getByRole('button', { name: '다른 기업 기획자 이어서 준비하기' }),
+  ).toBeEnabled();
+  await cards
+    .first()
+    .getByRole('button', { name: '위버 프론트엔드 개발자 이어서 준비하기' })
+    .click();
+  await expect(page).toHaveURL('/preparation/posting-1');
+  const detail = page.getByRole('main');
+  await expect(detail.getByText(posting.companyName, { exact: true })).toBeVisible();
+  await expect(detail.getByRole('heading', { name: posting.positionName, level: 1 })).toBeVisible();
 });
 
 async function seedIndependentDocuments(page: Page) {
@@ -433,6 +664,7 @@ test('홈에서 마스터본을 직접 편집하고 저장 후 홈으로 돌아�
 
 test('지원준비에서 리포트를 열 때 서버 세션이 만료되면 로그인으로 이동한다', async ({ page }) => {
   await mockMember(page);
+  await mockReportApis(page);
   await page.goto('/preparation');
   await expect(page.getByRole('button', { name: '김위버 프로필' })).toBeVisible();
   await page.route('**/api/home/points', (route) => route.fulfill({ status: 401 }));

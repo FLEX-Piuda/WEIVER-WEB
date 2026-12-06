@@ -74,7 +74,7 @@ describe('applicant-profile-api', () => {
 
     expect(apiRequest).toHaveBeenCalledTimes(2);
     expect(apiRequest).toHaveBeenCalledWith('/api/applicants/submission-status');
-    expect(apiRequest).toHaveBeenCalledWith('/api/applicants');
+    expect(apiRequest).toHaveBeenCalledWith('/api/applicants', { signal: undefined });
   });
 
   it('지원자 전화번호가 없고 제출 서류가 미완료이면 그대로 반환한다', async () => {

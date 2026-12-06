@@ -463,6 +463,63 @@ describe('apiRequest', () => {
     expect((error as InstanceType<typeof ApiError>).status).toBe(403);
   });
 
+  it.each([
+    ['재발급 네트워크 오류', 'network', 401],
+    ['재발급 제한 시간 초과', 'timeout', 401],
+    ['재발급용 CSRF 조회 실패', 'csrf', 503],
+  ] as const)('401 이후 %s는 인증 복구 실패다', async (_, failure, status) => {
+    vi.resetModules();
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/csrf')) {
+        if (failure === 'csrf') return new Response(null, { status: 503 });
+        return Response.json({ data: { csrfToken: 'csrf' } });
+      }
+      if (url.endsWith('/reissue')) {
+        if (failure === 'timeout') throw new DOMException('Request timed out', 'TimeoutError');
+        throw new TypeError('Failed to fetch');
+      }
+      return new Response(null, { status: 401 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { apiRequest, ApiError } = await import('../api-client');
+
+    const error = await apiRequest('/api/example').catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ isReissueFailure: true, status });
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/example'))).toHaveLength(1);
+  });
+
+  it('최초 GET의 네트워크 실패는 원래 오류로 유지한다', async () => {
+    vi.resetModules();
+    const failure = new TypeError('Failed to fetch');
+    const fetchMock = vi.fn().mockRejectedValueOnce(failure);
+    vi.stubGlobal('fetch', fetchMock);
+    const { apiRequest } = await import('../api-client');
+
+    await expect(apiRequest('/api/example')).rejects.toBe(failure);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('재발급을 기다리다가 취소한 호출에는 원래 취소 사유를 전달한다', async () => {
+    vi.resetModules();
+    const controller = new AbortController();
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/csrf')) return Response.json({ data: { csrfToken: 'csrf' } });
+      if (url.endsWith('/reissue')) {
+        controller.abort();
+        throw new TypeError('Failed to fetch');
+      }
+      return new Response(null, { status: 401 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { apiRequest } = await import('../api-client');
+
+    const error = await apiRequest('/api/example', { signal: controller.signal }).catch(
+      (reason: unknown) => reason,
+    );
+    expect(error).toBe(controller.signal.reason);
+  });
+
   it('일반 오류 응답의 ApiError는 isReissueFailure가 false이다', async () => {
     vi.resetModules();
 

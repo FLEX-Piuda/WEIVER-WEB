@@ -1,34 +1,26 @@
 import { useState } from 'react';
-import { ArrowRight, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 
+import { JobPostingCard } from '@/components/common/job-posting-card';
 import { SectionHeading } from '@/components/common/section-heading';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-
-export type ReportCardData = {
-  id: string;
-  companyName: string;
-  positionName: string;
-  interviewCount: number;
-};
+import type { ApiResourceState } from '@/hooks/use-api-resource';
+import type { PostingReport } from '@/lib/reports-api';
 
 type ReportsPageProps = {
-  state:
-    | { status: 'ready'; reports: ReportCardData[] }
-    | { status: 'loading' }
-    | { status: 'error' };
-  onOpenReport: (id: string) => void;
-  onRetry?: () => void;
-  preview?: boolean;
+  state: ApiResourceState<PostingReport[]>;
+  onOpenReport: (report: PostingReport) => void;
+  onRetry: () => void;
 };
 
 const gridClassName = 'mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3';
 
-export default function ReportsPage({ state, onOpenReport, onRetry, preview }: ReportsPageProps) {
+export default function ReportsPage({ state, onOpenReport, onRetry }: ReportsPageProps) {
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
-  const reports = state.status === 'ready' ? state.reports : [];
+  const reports = state.status === 'ready' ? state.data : [];
   const filtered = reports.filter(
     ({ companyName, positionName }) =>
       companyName.toLowerCase().includes(query) || positionName.toLowerCase().includes(query),
@@ -42,11 +34,7 @@ export default function ReportsPage({ state, onOpenReport, onRetry, preview }: R
       <SectionHeading
         as="h1"
         title="역량 리포트"
-        description={
-          preview
-            ? 'AI 모의면접 결과를 확인해보세요. 현재는 예시 공고를 표시하고 있어요.'
-            : 'AI 모의면접 결과를 확인해보세요.'
-        }
+        description="AI 모의면접 결과를 확인해보세요."
         className="border-border-light border-b pb-4"
       />
       <div className="relative mt-6 w-full max-w-[480px]">
@@ -76,7 +64,7 @@ export default function ReportsPage({ state, onOpenReport, onRetry, preview }: R
       ) : state.status === 'error' ? (
         <div role="alert" className="flex min-h-64 flex-col items-center justify-center gap-3">
           <p className="text-body2 text-text-secondary">역량 리포트를 불러오지 못했어요.</p>
-          <Button type="button" variant="outline" disabled={!onRetry} onClick={onRetry}>
+          <Button type="button" variant="outline" onClick={onRetry}>
             다시 시도
           </Button>
         </div>
@@ -94,28 +82,21 @@ export default function ReportsPage({ state, onOpenReport, onRetry, preview }: R
           </p>
           {filtered.length > 0 && (
             <ul aria-label="공고별 역량 리포트" className={gridClassName}>
-              {filtered.map(({ id, companyName, positionName, interviewCount }) => (
-                <li
-                  key={id}
-                  className="flex min-w-0 flex-col gap-4 rounded-xl bg-white p-5 shadow-xs"
-                >
-                  <div className="flex-1 space-y-1 wrap-anywhere">
-                    <p className="text-body3 text-text-secondary">{companyName}</p>
-                    <h2 className="text-h4 text-text-primary">{positionName}</h2>
-                  </div>
-                  <dl className="bg-bg-tertiary text-body2 text-text-secondary flex items-center justify-between gap-2 rounded-lg px-4 py-4">
-                    <dt>AI 모의면접</dt>
-                    <dd>{interviewCount}회 진행</dd>
-                  </dl>
-                  <Button
-                    type="button"
-                    aria-label={`${companyName} ${positionName} 리포트 확인하기`}
-                    className="h-9 w-full gap-1 text-[13px] leading-4"
-                    onClick={() => onOpenReport(id)}
-                  >
-                    리포트 확인하기
-                    <ArrowRight aria-hidden="true" className="size-3.5" />
-                  </Button>
+              {filtered.map((report) => (
+                <li key={report.postingPublicId} className="min-w-0">
+                  <JobPostingCard
+                    companyName={report.companyName}
+                    positionName={report.positionName}
+                    headingAs="h2"
+                    rows={[
+                      {
+                        label: 'AI 모의면접',
+                        value: `${report.sessions.length.toLocaleString('ko-KR')}회 진행`,
+                      },
+                    ]}
+                    actionLabel="리포트 확인하기"
+                    onAction={() => onOpenReport(report)}
+                  />
                 </li>
               ))}
             </ul>

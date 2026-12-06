@@ -4,7 +4,7 @@ import 'pretendard/dist/web/variable/pretendardvariable.css';
 
 import { MemberLayout } from '@/components/common/member-layout';
 import { ToastContainer } from '@/components/common/toast-container';
-import { REPORTS_PATH } from '@/lib/report-paths';
+import { REPORT_DETAIL_PATH, REPORTS_PATH } from '@/lib/report-paths';
 import {
   KAKAO_RETURN_PATH,
   KAKAO_SIGNUP_PATH,
@@ -17,6 +17,8 @@ import InterviewPreparationPage from '@/pages/interview/preparation/page';
 import LoginPage from '@/pages/login/page';
 import PasswordResetPage from '@/pages/login/password-reset/page';
 import NotFound from '@/pages/not-found';
+import ReportDetailRoute from '@/pages/reports/detail/route';
+import { ReportNavigationLayout } from '@/pages/reports/report-navigation';
 import ReportsRoute, { ReportHeaderPoints } from '@/pages/reports/route';
 import {
   MasterResumeRoute,
@@ -58,7 +60,10 @@ async function bootstrap() {
           element={<InterviewPreparationPage />}
         />
         <Route element={<MemberLayout headerPoints={<ReportHeaderPoints />} />}>
-          <Route path={REPORTS_PATH} element={<ReportsRoute />} />
+          <Route element={<ReportNavigationLayout />}>
+            <Route path={REPORTS_PATH} element={<ReportsRoute />} />
+            <Route path={REPORT_DETAIL_PATH} element={<ReportDetailRoute />} />
+          </Route>
         </Route>
         <Route element={<MemberLayout />}>
           <Route path="/resume/master" element={<MasterResumeRoute />} />
