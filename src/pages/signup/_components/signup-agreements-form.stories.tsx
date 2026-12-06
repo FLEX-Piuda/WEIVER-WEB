@@ -30,7 +30,6 @@ export const RequiredOnly: Story = {
     await userEvent.click(submit);
     await expect(args.onComplete).toHaveBeenCalledWith(
       expect.objectContaining({ marketingConsent: false }),
-      expect.anything(),
     );
   },
 };
