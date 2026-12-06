@@ -3,11 +3,6 @@ import { Dialog } from 'radix-ui';
 
 import { Button } from '@/components/ui/button';
 
-export type AnalysisPanelProps = {
-  interviewSessionId: string;
-  report: { skill_analysis?: unknown; culture_analysis?: unknown };
-};
-
 type EvidenceDialogProps = {
   name: string;
   quotes?: readonly { id: string; quote: string }[];

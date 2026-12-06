@@ -1,3 +1,8 @@
+export const dataEngineerSessionIds = {
+  latest: '3331f43e-7167-4ca3-b3a5-47904d65dc27',
+  previous: '66d43d4b-b8da-44d1-a8cc-4d9679594a49',
+};
+
 /** 개발용 공고·면접 API 응답. 회차 순서는 서버와 같은 시작 시각 내림차순이다. */
 export const reportPostingFixtures = [
   {
@@ -31,8 +36,13 @@ export const reportPostingFixtures = [
     },
     sessions: [
       {
-        interview_session_id: '3331f43e-7167-4ca3-b3a5-47904d65dc27',
+        interview_session_id: dataEngineerSessionIds.latest,
         started_at: '2026-12-05T11:00:00',
+        status: 'REPORT_COMPLETED',
+      },
+      {
+        interview_session_id: dataEngineerSessionIds.previous,
+        started_at: '2026-11-27T09:00:00',
         status: 'REPORT_COMPLETED',
       },
     ],

@@ -13,7 +13,8 @@ import {
 
 import { cn } from '@/lib/utils';
 
-import { type AnalysisPanelProps, EvidenceDialog } from './analysis-shared';
+import type { ReportAnalysisPanelProps } from './analysis-body';
+import { EvidenceDialog } from './analysis-shared';
 import { readSkillAnalysis, type SkillAssessment } from './skill-analysis';
 import { SkillRadar } from './skill-radar';
 
@@ -69,7 +70,7 @@ function SkillCard({ skill }: { skill: SkillAssessment }) {
   );
 }
 
-export function SkillFitPanel({ interviewSessionId, report }: AnalysisPanelProps) {
+export function SkillFitPanel({ interviewSessionId, report }: ReportAnalysisPanelProps) {
   const result = readSkillAnalysis(report.skill_analysis);
   return (
     <section key={interviewSessionId} className="text-text-primary min-w-0 space-y-4">

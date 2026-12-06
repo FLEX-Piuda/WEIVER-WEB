@@ -3,7 +3,8 @@ import { Rocket } from 'lucide-react';
 import { isRecord } from '@/lib/is-record';
 import { getCultureFitStyle } from '@/lib/report-culture-style';
 
-import { type AnalysisPanelProps, EvidenceDialog } from './analysis-shared';
+import type { ReportAnalysisPanelProps } from './analysis-body';
+import { EvidenceDialog } from './analysis-shared';
 
 const cultureAxes = [
   { key: 'openness_to_change', name: '자율·혁신', traits: ['자기방향', '자극', '쾌락'] },
@@ -21,7 +22,7 @@ function formatPercent(value: number | null) {
   return value === null ? '미제공' : Math.round(value * 100) + '%';
 }
 
-export function CultureFitPanel({ interviewSessionId, report }: AnalysisPanelProps) {
+export function CultureFitPanel({ interviewSessionId, report }: ReportAnalysisPanelProps) {
   const analysis = report.culture_analysis;
   if (
     !isRecord(analysis) ||
