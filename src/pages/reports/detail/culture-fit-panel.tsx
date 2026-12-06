@@ -4,7 +4,7 @@ import { isRecord } from '@/lib/is-record';
 import { getCultureFitStyle } from '@/lib/report-culture-style';
 
 import type { ReportAnalysisPanelProps } from './analysis-body';
-import { EvidenceDialog } from './analysis-shared';
+import { EvidenceDialog, ScoreBar } from './analysis-shared';
 
 const cultureAxes = [
   { key: 'openness_to_change', name: '자율·혁신', traits: ['자기방향', '자극', '쾌락'] },
@@ -96,14 +96,7 @@ export function CultureFitPanel({ interviewSessionId, report }: ReportAnalysisPa
               <h3 className="text-body1 text-text-secondary font-semibold">{axis.name}</h3>
               <strong className="text-h3 tabular-nums">{formatPercent(axis.score)}</strong>
             </div>
-            {axis.score !== null && (
-              <div aria-hidden="true" className="bg-bg-tertiary h-2 overflow-hidden rounded-full">
-                <div
-                  className="bg-primary-700 h-full rounded-full"
-                  style={{ width: formatPercent(axis.score) }}
-                />
-              </div>
-            )}
+            <ScoreBar value={axis.score} max={1} color="bg-primary-700" />
             <dl className="flex flex-wrap gap-2">
               {axis.traits.map((trait) => (
                 <div

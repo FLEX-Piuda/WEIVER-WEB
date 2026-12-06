@@ -2,6 +2,27 @@ import { ScrollText } from 'lucide-react';
 import { Dialog } from 'radix-ui';
 
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+
+export function ScoreBar({
+  value,
+  max,
+  color,
+}: {
+  value: number | null;
+  max: number;
+  color: string;
+}) {
+  if (value === null) return null;
+  return (
+    <div aria-hidden="true" className="bg-bg-tertiary h-2 overflow-hidden rounded-full">
+      <div
+        className={cn('h-full rounded-full', color)}
+        style={{ width: `${Math.round((value / max) * 100)}%` }}
+      />
+    </div>
+  );
+}
 
 type EvidenceDialogProps = {
   name: string;

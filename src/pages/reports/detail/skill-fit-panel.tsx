@@ -14,7 +14,7 @@ import {
 import { cn } from '@/lib/utils';
 
 import type { ReportAnalysisPanelProps } from './analysis-body';
-import { EvidenceDialog } from './analysis-shared';
+import { EvidenceDialog, ScoreBar } from './analysis-shared';
 import { readSkillAnalysis, type SkillAssessment } from './skill-analysis';
 import { SkillRadar } from './skill-radar';
 
@@ -29,18 +29,6 @@ const accents = {
   adaptability: { icon: ShieldCheck, text: 'text-primary-600', bar: 'bg-primary-400' },
   technical_accuracy: { icon: BadgeCheck, text: 'text-primary-700', bar: 'bg-primary-700' },
 };
-
-function ScoreBar({ score, color }: { score: number | null; color: string }) {
-  if (score === null) return null;
-  return (
-    <div aria-hidden="true" className="bg-bg-tertiary h-2 overflow-hidden rounded-full">
-      <div
-        className={cn('h-full rounded-full', color)}
-        style={{ width: `${(score / 5) * 100}%` }}
-      />
-    </div>
-  );
-}
 
 function SkillCard({ skill }: { skill: SkillAssessment }) {
   const { icon: Icon, text, bar } = accents[skill.key];
@@ -63,7 +51,7 @@ function SkillCard({ skill }: { skill: SkillAssessment }) {
           className={cn('bg-bg-tertiary size-7 shrink-0 rounded-lg p-1', text)}
         />
       </header>
-      <ScoreBar score={skill.score} color={bar} />
+      <ScoreBar value={skill.score} max={5} color={bar} />
       <p className="text-body2 text-text-secondary flex-1">{skill.rationale}</p>
       <EvidenceDialog name={skill.label} quotes={skill.quotes} emptyMessage={emptyEvidence} />
     </article>
@@ -113,7 +101,7 @@ export function SkillFitPanel({ interviewSessionId, report }: ReportAnalysisPane
                   : `Lv.${result.technical.score} · ${result.technical.score}/5점`}
               </p>
               <p className="text-body2 text-text-secondary">{result.technical.rationale}</p>
-              <ScoreBar score={result.technical.score} color="bg-primary-700" />
+              <ScoreBar value={result.technical.score} max={5} color="bg-primary-700" />
               <EvidenceDialog
                 name={result.technical.label}
                 quotes={result.technical.quotes}
