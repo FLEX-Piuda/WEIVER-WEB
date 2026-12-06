@@ -74,7 +74,7 @@ function PostingSession({
 }) {
   const posting = useApiResource(resources.posting);
   const sessions = useApiResource(resources.sessions);
-  const profile = useApiResource(resources.profile);
+  const { profile } = useReportNavigation();
   const careers = useApiResource(resources.careers);
 
   if ([posting.state, sessions.state, profile.state, careers.state].some(needsLogin)) {

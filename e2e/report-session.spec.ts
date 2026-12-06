@@ -39,7 +39,8 @@ test('선택한 공고의 최신 요약에서 이전 회차를 왕복하고 새�
   await expect(page.getByText(profileEmail, { exact: true })).toBeVisible();
   await expect(page.getByText(applicationCompany, { exact: true })).toBeVisible();
   await expect(page.getByText(commonCompany)).toHaveCount(0);
-  const profileReads = paths.filter((path) => path === '/api/applicants').length;
+  await expect(page.getByRole('button', { name: '김예시 프로필' })).toBeVisible();
+  expect(paths.filter((path) => path === '/api/applicants')).toHaveLength(1);
   const skill = page.getByRole('tab', { name: /스킬핏/ });
   const detailRequests = paths.filter((path) => path === latestApi).length;
   await skill.click();
@@ -72,7 +73,7 @@ test('선택한 공고의 최신 요약에서 이전 회차를 왕복하고 새�
   expect(paths.filter((path) => path === sessionsApi)).toHaveLength(1);
   expect(paths.filter((path) => path === postingApi)).toHaveLength(0);
   expect(paths.filter((path) => path === `${postingApi}/resume`)).toHaveLength(1);
-  expect(paths.filter((path) => path === '/api/applicants')).toHaveLength(profileReads);
+  expect(paths.filter((path) => path === '/api/applicants')).toHaveLength(1);
 
   await page.unroute(failSessions);
   paths.length = 0;
@@ -99,6 +100,8 @@ test('선택한 공고의 최신 요약에서 이전 회차를 왕복하고 새�
   await expect(page.getByText(/등록된 경력이 없어요/)).toBeVisible();
   await expect(page.getByText(applicationCompany, { exact: true })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: '면접 회차' })).toHaveCount(0);
+  await expect(page.getByText(profileEmail, { exact: true })).toBeVisible();
+  expect(paths.filter((path) => path === '/api/applicants')).toHaveLength(1);
 });
 
 test('공고에 면접이 하나뿐이면 직접 접속해 요약을 읽고 회차 선택기는 숨긴다', async ({ page }) => {
@@ -150,6 +153,7 @@ test('인증되지 않은 상세 직접 접속은 세션을 조회하기 전에 
   await page.goto(latestUrl);
   await expect(page).toHaveURL('/login');
   expect(paths).not.toContain(latestApi);
+  expect(paths).not.toContain('/api/applicants');
 });
 
 for (const [status, message] of [
@@ -194,6 +198,30 @@ test('지원서 경력만 실패하면 평가를 유지하고 경력만 다시 �
   await expect(page.getByText(applicationCompany, { exact: true })).toBeVisible();
   expect(paths.filter((path) => path === latestApi)).toHaveLength(detailRequests);
   expect(paths.filter((path) => path === resumeApi)).toHaveLength(2);
+});
+
+test('계정 메뉴의 재시도가 헤더와 리포트의 프로필을 복원하고 로그아웃하면 둘 다 해제된다', async ({
+  page,
+}) => {
+  const paths = await mockReportSessions(page);
+  await page.route('**/api/applicants', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route('**/api/auth/logout', (route) => route.fulfill({ status: 204 }));
+  await page.goto(latestUrl);
+  await expect(page.getByRole('alert')).toContainText('프로필 조회에 실패했어요.');
+  await expect(page.getByRole('tabpanel')).toContainText(latestReason);
+  await page.getByRole('button', { name: '내 계정' }).click();
+  await page.getByRole('menuitem', { name: '프로필 다시 불러오기' }).click();
+  await expect(page.getByText(profileEmail, { exact: true })).toBeVisible();
+  const account = page.getByRole('button', { name: '김예시 프로필' });
+  await expect(account).toBeVisible();
+  await expect(page.getByRole('menu', { includeHidden: true })).toHaveCount(0);
+  expect(paths.filter((path) => path === '/api/applicants')).toHaveLength(2);
+  expect(paths.filter((path) => path === latestApi)).toHaveLength(1);
+  await account.click();
+  await page.getByRole('menuitem', { name: '로그아웃' }).click();
+  await expect(page).toHaveURL('/login');
+  await expect(account).toHaveCount(0);
+  await expect(page.getByText(profileEmail)).toHaveCount(0);
 });
 
 test('회차를 전환하다 인증이 만료되고 재발급도 실패하면 로그인이 필요하다', async ({ page }) => {

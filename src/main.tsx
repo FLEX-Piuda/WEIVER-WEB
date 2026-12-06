@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router';
 import 'pretendard/dist/web/variable/pretendardvariable.css';
 
 import { MemberLayout } from '@/components/common/member-layout';
+import { ProtectedRouteGuard } from '@/components/common/protected-route-guard';
 import { ToastContainer } from '@/components/common/toast-container';
 import { REPORT_DETAIL_PATH, REPORTS_PATH } from '@/lib/report-paths';
 import {
@@ -59,11 +60,15 @@ async function bootstrap() {
           path="/preparation/:postingId/interview/prepare"
           element={<InterviewPreparationPage />}
         />
-        <Route element={<MemberLayout headerPoints={<ReportHeaderPoints />} />}>
-          <Route element={<ReportNavigationLayout />}>
-            <Route path={REPORTS_PATH} element={<ReportsRoute />} />
-            <Route path={REPORT_DETAIL_PATH} element={<ReportDetailRoute />} />
-          </Route>
+        <Route
+          element={
+            <ProtectedRouteGuard>
+              <ReportNavigationLayout headerPoints={<ReportHeaderPoints />} />
+            </ProtectedRouteGuard>
+          }
+        >
+          <Route path={REPORTS_PATH} element={<ReportsRoute />} />
+          <Route path={REPORT_DETAIL_PATH} element={<ReportDetailRoute />} />
         </Route>
         <Route element={<MemberLayout />}>
           <Route path="/resume/master" element={<MasterResumeRoute />} />

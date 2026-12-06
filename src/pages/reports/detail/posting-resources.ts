@@ -1,4 +1,4 @@
-import { loadReportCareers, loadReportPosting, loadReportProfile } from '@/lib/report-detail-api';
+import { loadReportCareers, loadReportPosting } from '@/lib/report-detail-api';
 import { loadPostingInterviews, type PostingReport } from '@/lib/reports-api';
 
 /** 상세 화면을 떠날 때까지 확인된 공고의 성공 응답만 재사용한다. */
@@ -20,7 +20,6 @@ function postingResources(id: string, card?: PostingReport) {
       card && { companyName: card.companyName, positionName: card.positionName },
     ),
     sessions: reuseResult((signal) => loadPostingInterviews(id, signal), card?.sessions),
-    profile: reuseResult(loadReportProfile),
     careers: reuseResult((signal) => loadReportCareers(id, signal)),
   };
 }

@@ -80,11 +80,10 @@ function openReport(sessionId: string | null = latestId) {
   return router;
 }
 
-function expectNoEnrichment() {
+function expectNoPostingLookups() {
   expect(loadPostingInterviews).not.toHaveBeenCalled();
   expect(loadReportPosting).not.toHaveBeenCalled();
   expect(loadReportCareers).not.toHaveBeenCalled();
-  expect(loadReportProfile).not.toHaveBeenCalled();
 }
 
 beforeAll(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
@@ -187,6 +186,7 @@ describe('상세 라우트와 회차 선택', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByText('솔빛연구소')).not.toBeInTheDocument();
     expect(screen.queryByText('첫 공고 경력')).not.toBeInTheDocument();
+    expect(loadReportProfile).toHaveBeenCalledTimes(1);
     expect(vi.mocked(loadPostingInterviews).mock.calls.map(([id]) => id)).toEqual([otherPosting]);
     expect(vi.mocked(loadReportPosting).mock.calls.map(([id]) => id)).toEqual([otherPosting]);
     expect(vi.mocked(loadReportCareers).mock.calls.map(([id]) => id)).toEqual([
@@ -251,7 +251,7 @@ describe('상세 라우트와 회차 선택', () => {
     );
     const router = openReport();
     await waitFor(() => expect(loadReportDetail).toHaveBeenCalledTimes(1));
-    expectNoEnrichment();
+    expectNoPostingLookups();
     await act(() => router.navigate(`/reports/${olderId}`));
     expect(await screen.findByText(olderReason)).toBeVisible();
     await act(async () => {
@@ -294,7 +294,7 @@ describe('상세 라우트와 회차 선택', () => {
     expect(await screen.findByText(olderReason)).toBeVisible();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByText('member@example.test')).not.toBeInTheDocument();
-    expectNoEnrichment();
+    expectNoPostingLookups();
     await user.click(screen.getByRole('link', { name: /리포트 목록/ }));
     expect(await screen.findByRole('heading', { name: '역량 리포트' })).toBeVisible();
   });
@@ -354,7 +354,7 @@ describe('오류 복구와 접근 제어', () => {
     openReport('bad-id');
     expect(await screen.findByRole('alert')).toHaveTextContent('리포트를 찾을 수 없어요');
     expect(apiRequest).not.toHaveBeenCalled();
-    expectNoEnrichment();
+    expectNoPostingLookups();
   });
 
   it.each([
@@ -367,7 +367,7 @@ describe('오류 복구와 접근 제어', () => {
       openReport();
       expect(await screen.findByRole('alert')).toHaveTextContent(message);
       expect(screen.getByRole('link', { name: /리포트 목록/ })).toHaveAttribute('href', '/reports');
-      expectNoEnrichment();
+      expectNoPostingLookups();
     },
   );
 
@@ -375,7 +375,7 @@ describe('오류 복구와 접근 제어', () => {
     vi.mocked(loadReportDetail).mockRejectedValue(new ApiError('로그인이 필요합니다', 401));
     openReport();
     expect(await screen.findByRole('heading', { name: '로그인 화면' })).toBeVisible();
-    expectNoEnrichment();
+    expectNoPostingLookups();
   });
 
   it('네트워크 장애 뒤 상세를 다시 요청해 같은 주소의 평가를 읽는다', async () => {
@@ -383,7 +383,7 @@ describe('오류 복구와 접근 제어', () => {
     vi.mocked(loadReportDetail).mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const router = openReport();
     expect(await screen.findByRole('alert')).toBeVisible();
-    expectNoEnrichment();
+    expectNoPostingLookups();
     await user.click(screen.getByRole('button', { name: /다시 시도/ }));
     expect(await screen.findByText(latestReason)).toBeVisible();
     expect(vi.mocked(loadReportDetail).mock.calls.map(([id]) => id)).toEqual([latestId, latestId]);
