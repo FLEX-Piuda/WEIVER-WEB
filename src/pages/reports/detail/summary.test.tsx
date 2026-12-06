@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { ReportCareer } from '@/lib/report-detail-api';
 
+import { SkillFitPanel } from './skill-fit-panel';
 import { ReportCareers, ReportProfileHeader, ReportScorePanel, ReportSummary } from './summary';
 
 afterEach(cleanup);
@@ -32,8 +33,42 @@ describe('회차 요약과 공통 평가 패널', () => {
     expect(screen.getAllByText('사유 미제공')).toHaveLength(6);
   });
 
-  it('모든 사유가 비어 있으면 한 줄로 안내한다', () => {
-    render(<ReportSummary report={{}} />);
+  it.each([
+    ['다른 사유 없음', {}],
+    [
+      '다른 사유 있음',
+      { logic: { assessment_status: 'scored', score: 4, rationale: '대안을 비교했습니다.' } },
+    ],
+  ])('사유가 없는 scored 0점 행은 스킬핏과 요약에서 모두 미평가로 표시한다 (%s)', (_, others) => {
+    const report = {
+      skill_analysis: {
+        criteria_summary: {
+          ...others,
+          learning: { assessment_status: 'scored', score: 0 },
+        },
+      },
+    };
+    const { rerender } = render(<SkillFitPanel report={report} interviewSessionId="legacy" />);
+    const card = within(screen.getByRole('article', { name: '성장가능성' }));
+    expect(card.getByText('미평가')).toBeVisible();
+    expect(card.getByText('평가 사유 미제공')).toBeVisible();
+
+    rerender(<ReportSummary report={report} />);
+    const definition = screen.getByText('성장가능성', { selector: 'dt' }).nextElementSibling;
+    expect(definition).toHaveTextContent('미평가');
+    expect(definition).toHaveTextContent('사유 미제공');
+    expect(screen.getAllByText('미평가', { exact: true })).toHaveLength(1);
+  });
+
+  it.each([
+    {},
+    { skill_analysis: { criteria_summary: { learning: { score: 0 } } } },
+    {
+      skill_analysis: { criteria_summary: { learning: { assessment_status: 'scored', score: 4 } } },
+    },
+    { skill_analysis: { criteria_summary: { learning: { assessment_status: 'not_observed' } } } },
+  ])('사유와 명시적인 무효 scored 행이 없으면 한 줄로 안내한다', (report) => {
+    render(<ReportSummary report={report} />);
     expect(screen.getByText('평가 사유 미제공')).toBeVisible();
     expect(screen.queryByRole('term')).toBeNull();
   });
