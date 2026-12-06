@@ -1,9 +1,10 @@
 import { setupWorker } from 'msw/browser';
 
+import { reportDetailHandlers } from './handlers/report-detail';
 import { homeHandlers } from './handlers/home';
 
 export async function startMockApi() {
-  const worker = setupWorker(...homeHandlers);
+  const worker = setupWorker(...reportDetailHandlers, ...homeHandlers);
   await worker.start({
     onUnhandledRequest: 'bypass',
     serviceWorker: { url: '/mockServiceWorker.js' },

@@ -101,8 +101,8 @@ export function postProfileSubmit() {
   return apiRequest<ApiResponse<null>>('/api/applicants/profile/submit', { method: 'POST' });
 }
 
-export function getApplicantsAll() {
-  return apiRequest<ApiResponse<ApplicantsAllData>>('/api/applicants');
+export function getApplicantsAll(signal?: AbortSignal) {
+  return apiRequest<ApiResponse<ApplicantsAllData>>('/api/applicants', { signal });
 }
 
 export function getEssayAnswers() {
