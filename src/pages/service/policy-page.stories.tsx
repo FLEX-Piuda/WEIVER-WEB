@@ -8,8 +8,8 @@ const meta = {
   title: 'Pages/Service/Policy',
   component: PolicyPage,
   decorators: [
-    (Story) => (
-      <MemoryRouter>
+    (Story, { args }) => (
+      <MemoryRouter initialEntries={[`/${args.kind}`]}>
         <main className="mx-auto max-w-4xl p-6">
           <Story />
         </main>
@@ -24,16 +24,20 @@ type Story = StoryObj<typeof meta>;
 export const Terms: Story = {
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('heading', { level: 1, name: '이용약관' })).toBeVisible();
+    await expect(canvas.getByText(/공개 개정안.*시행일 미정/)).toBeVisible();
     await expect(
-      canvas.getByRole('heading', { level: 2, name: '개인회원 이용약관' }),
-    ).toBeVisible();
+      canvas.getByRole('link', { name: '현재 시행 중인 이용약관 보기' }),
+    ).toHaveAttribute('href', '/terms?view=current');
+    await expect(await canvas.findByRole('article')).toHaveTextContent(/채용공고.{0,30}등록/);
   },
 };
 export const Privacy: Story = {
   args: { kind: 'privacy' },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('heading', { level: 1, name: '개인정보처리방침' })).toBeVisible();
-    await expect(canvas.getByText(/수집 항목/)).toBeVisible();
+    await expect(canvas.getByText(/공개 개정안.*시행일 미정/)).toBeVisible();
+    await expect(await canvas.findByRole('table')).toHaveTextContent('마스터 이력서');
+    await expect(canvas.getByRole('article')).toHaveTextContent('음성 답변');
   },
 };
 export const Mobile: Story = {
