@@ -27,7 +27,11 @@ it('회원에게 공고별 회차를 원래 순서로 반환하고 없는 공고
   for (const { posting, sessions } of reportPostingFixtures) {
     const response = await fetch(sessionsUrl(posting.postingPublicId));
     expect(response.status).toBe(200);
-    expect((await response.json()).data).toEqual(sessions);
+    const { data } = await response.json();
+    expect(data).toEqual(sessions);
+    for (const session of data) {
+      expect(session).not.toHaveProperty('report');
+    }
   }
 
   expect((await fetch(sessionsUrl('322961d6-883c-40cf-9ce4-497e0e4ef625'))).status).toBe(404);

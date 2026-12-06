@@ -1,6 +1,7 @@
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 
+import { reportAnalysisA, reportAnalysisB } from '../fixtures/report-analysis';
 import { reportPostingFixtures } from '../fixtures/report-postings';
 import { reportDetailHandlers } from './report-detail';
 
@@ -36,6 +37,21 @@ it('회원 공고의 회차와 공고별 지원서에 같은 공고 ID를 반환
       }
     }
   }
+});
+
+it('바다데이터의 최신·이전 회차에서 각 회차의 분석만 읽는다', async () => {
+  sessionStorage.setItem('weiver.auth.role', 'APPLICANT');
+  const sessions =
+    reportPostingFixtures.find(({ posting }) => posting.companyName === '바다데이터')?.sessions ??
+    [];
+  expect(sessions).toHaveLength(2);
+  const reports = await Promise.all(
+    sessions.map(async ({ interview_session_id }) => {
+      const response = await fetch(origin + '/interviews/' + interview_session_id);
+      return (await response.json()).data.report;
+    }),
+  );
+  expect(reports).toEqual([reportAnalysisB, reportAnalysisA]);
 });
 
 it.each(['/interviews/missing', '/job-postings/missing', '/job-postings/missing/resume'])(
