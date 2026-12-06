@@ -29,15 +29,16 @@ export function SignupAgreementsForm({
   error,
 }: SignupAgreementsFormProps) {
   const submitting = useRef(false);
-  const [terms] = useState(getIndividualTerms);
+  const [terms, setTerms] = useState(getIndividualTerms);
   const termKeys = useMemo(() => terms.map((item) => item.key), [terms]);
 
   const {
     setValue,
+    setError,
     trigger,
     control,
     handleSubmit,
-    formState: { isSubmitting, isValid },
+    formState: { errors, isSubmitting, isValid },
   } = useForm<IndividualTermsData>({
     resolver: zodResolver(individualTermsSchema),
     defaultValues: Object.fromEntries(termKeys.map((key) => [key, defaultTerms[key] ?? false])),
@@ -54,7 +55,23 @@ export function SignupAgreementsForm({
     void trigger();
   };
 
-  const submit = handleSubmit(onComplete);
+  const submit = handleSubmit(async (values) => {
+    const currentTerms = getIndividualTerms();
+    const revised = currentTerms.filter(
+      (current) => current.versionId !== terms.find(({ key }) => key === current.key)?.versionId,
+    );
+    if (revised.length) {
+      setTerms(currentTerms);
+      revised.forEach(({ key }) => setValue(key, false));
+      await trigger();
+      setError('root.policy', {
+        message: `가입 중 ${revised.map(({ title }) => title).join(', ')} 내용이 변경되었습니다. 변경된 내용을 확인하고 다시 동의해주세요.`,
+      });
+      return;
+    }
+    await onComplete(values);
+  });
+  const submitError = errors.root?.policy?.message ?? error;
 
   return (
     <form
@@ -133,9 +150,9 @@ export function SignupAgreementsForm({
           {isSubmitting ? '처리 중' : '회원가입 완료'}
         </Button>
       </div>
-      {error ? (
+      {submitError ? (
         <p role="alert" className="text-caption text-error">
-          {error}
+          {submitError}
         </p>
       ) : null}
     </form>

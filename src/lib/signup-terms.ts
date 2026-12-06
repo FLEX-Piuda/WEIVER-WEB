@@ -4,6 +4,7 @@ import { getPublishedPolicyVersions, type PolicyVersion } from './policy-version
 
 export interface TermItem {
   key: keyof IndividualTermsData;
+  versionId?: string;
   title: string;
   required: boolean;
   content: string;
@@ -35,7 +36,7 @@ function signupPolicy(
 ): TermItem {
   const section = version.sections.find((item) => item.key === key);
   if (!section) throw new Error(`가입에 필요한 약관 항목을 찾을 수 없습니다: ${key}`);
-  return { ...section, required: true, agreeLabel };
+  return { ...section, versionId: version.id, required: true, agreeLabel };
 }
 
 export function getIndividualTerms(now = new Date()): TermItem[] {
