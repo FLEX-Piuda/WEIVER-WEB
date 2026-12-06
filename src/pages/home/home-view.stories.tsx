@@ -70,7 +70,11 @@ export const Default: Story = {
     await expect(list.getAllByRole('article')).toHaveLength(3);
     const first = within(list.getByRole('article', { name: '카카오페이 AI 서비스 기획' }));
     await expect(first.getByText('2/3 준비 완료')).toBeVisible();
-    await userEvent.click(first.getByRole('button', { name: /이어서 준비하기/ }));
+    await expect(first.getByRole('heading', { level: 3, name: 'AI 서비스 기획' })).toBeVisible();
+    await userEvent.click(
+      first.getByRole('button', { name: '카카오페이 AI 서비스 기획 이어서 준비하기' }),
+    );
+    await expect(args.onContinuePosting).toHaveBeenCalledTimes(1);
     await expect(args.onContinuePosting).toHaveBeenCalledWith('kakaopay');
     const second = within(list.getByRole('article', { name: '크래프톤 사업 PM' }));
     await expect(second.getByText('1/1 준비 완료')).toBeVisible();
