@@ -4,8 +4,10 @@ import { useApiResource } from '@/hooks/use-api-resource';
 import { loadHomePoints } from '@/lib/home-api';
 import { loadPostingReports } from '@/lib/reports-api';
 import { HeaderPoints } from '@/pages/home/_components/points-summary';
-import { toast } from '@/store/toast-store';
+import { useNavigate } from 'react-router';
+import { reportDetailPath } from '@/lib/report-paths';
 
+import { useReportNavigation } from './report-navigation';
 import ReportsPage from './page';
 
 function ConnectedHeaderPoints() {
@@ -27,12 +29,17 @@ export function ReportHeaderPoints() {
 }
 
 export default function ReportsRoute() {
+  const navigate = useNavigate();
+  const navigation = useReportNavigation();
   const { state, retry } = useApiResource(loadPostingReports);
   return (
     <ReportsPage
       state={state}
       onRetry={retry}
-      onOpenReport={() => toast.add({ type: 'info', title: '상세 리포트는 준비 중이에요.' })}
+      onOpenReport={(report) => {
+        navigation?.selectReport(report);
+        navigate(reportDetailPath(report.sessions[0].interviewSessionId));
+      }}
     />
   );
 }

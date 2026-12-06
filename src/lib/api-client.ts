@@ -266,7 +266,20 @@ export async function apiRequest<TResponse>(
   });
 
   if (response.status === 401 && shouldRetryAuthorization(path, skipAuthRetry)) {
-    const reissueResponse = await reissueAccessTokenWithRefreshCookie();
+    options.signal?.throwIfAborted();
+    const reissueResponse = await reissueAccessTokenWithRefreshCookie().catch((error: unknown) => {
+      options.signal?.throwIfAborted();
+      const apiError = error instanceof ApiError ? error : null;
+      if (apiError?.isReissueFailure) throw apiError;
+      // 재발급 HTTP 응답이 없으면 최초 요청에서 확인한 401을 유지한다.
+      throw new ApiError(
+        REISSUE_FAILED_MESSAGE,
+        apiError?.status ?? response.status,
+        apiError?.apiStatus,
+        apiError?.code,
+        { isReissueFailure: true },
+      );
+    });
     const nextAccessToken = reissueResponse.data.accessToken;
     const retryHeaders = new Headers(requestHeaders);
     retryHeaders.set('Authorization', `Bearer ${nextAccessToken}`);
