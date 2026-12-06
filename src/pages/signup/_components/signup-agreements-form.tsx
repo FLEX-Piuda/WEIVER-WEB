@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft } from 'lucide-react';
@@ -6,12 +6,10 @@ import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { INDIVIDUAL_TERMS } from '@/lib/signup-terms';
+import { getIndividualTerms } from '@/lib/signup-terms';
 import { individualTermsSchema, type IndividualTermsData } from '@/schemas/signup';
 
 import { TermSection } from '../agreements/_components/term-section';
-
-const termKeys = INDIVIDUAL_TERMS.map((item) => item.key);
 
 interface SignupAgreementsFormProps {
   defaultTerms?: Record<string, boolean>;
@@ -31,6 +29,8 @@ export function SignupAgreementsForm({
   error,
 }: SignupAgreementsFormProps) {
   const submitting = useRef(false);
+  const [terms] = useState(getIndividualTerms);
+  const termKeys = useMemo(() => terms.map((item) => item.key), [terms]);
 
   const {
     setValue,
@@ -102,7 +102,7 @@ export function SignupAgreementsForm({
           </p>
         </div>
 
-        {INDIVIDUAL_TERMS.map((item, index) => (
+        {terms.map((item, index) => (
           <TermSection
             key={item.key}
             item={item}
